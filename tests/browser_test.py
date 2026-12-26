@@ -95,6 +95,7 @@ def run_suite(browser, url, tmp, web=False):
     for k in "13579":
         key(k)
     assert board() == "111111111"
+    assert p.get_by_role("img", name="5 步", exact=True).is_visible()
     assert "成功" in p.inner_text("#goalName")
     click("#extra button")
     assert "每一步都在最短路上" in p.inner_text("#atlas h2")
