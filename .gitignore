@@ -6,3 +6,8 @@ desktop.ini
 *.tmp
 .vscode/
 .idea/
+/dist/
+__pycache__/
+*.pyc
+.testing/
+.ruff_cache/

@@ -1,232 +1,153 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="retro">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#accde8" />
-  <title>FLIP · 方格翻转实验室</title>
-  <link rel="stylesheet" href="css/style.css" />
-</head>
-<body>
-  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
-
-  <!-- 复用 SVG 图标 -->
-  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <defs>
-      <symbol id="ico-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
-      <symbol id="ico-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
-      <symbol id="ico-lab" viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
-      <symbol id="ico-undo" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6m-6-6h11q7 0 7 8"/></symbol>
-      <symbol id="ico-reset" viewBox="0 0 24 24"><path d="M3 4v6h6M3.4 10A8.6 8.6 0 1 1 4 16"/></symbol>
-      <symbol id="ico-bulb" viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM10 21h4"/></symbol>
-      <symbol id="ico-next" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
-      <symbol id="ico-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
-      <symbol id="ico-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    </defs>
-  </svg>
-
-  <main class="stage">
-    <section class="shell" aria-label="方格翻转掌机">
-      <!-- 顶部栏 -->
-      <header class="shell-header">
-        <div class="brand">
-          <svg class="logo" viewBox="0 0 128 34" aria-label="FLIP">
-            <g transform="translate(7 1) skewX(-12)" fill="currentColor" fill-rule="evenodd">
-              <path d="M0 0h24v7H9v6h12v7H9v12H0zM26 0h9v24h13v8H26zM51 0h9v32h-9zM64 0h15q12 0 12 11T79 22h-6v10h-9zm9 7v8h5q4 0 4-4t-4-4z"/>
-              <path class="logo-bars" d="M96 0h6v32h-6zM105 0h6v32h-6zM114 0h6v32h-6z"/>
-            </g>
-          </svg>
-          <span class="config-tag" id="config-tag">3×3</span>
+<html lang="zh-CN" data-theme="retro" data-page="play">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111336" />
+    <meta
+      name="description"
+      content="在像素星空下翻动一格。解谜、画出自己的棋盘、探索所有状态，用一个小神经网络学习翻转规则。"
+    />
+    <meta property="og:title" content="FLIP LAB · 方格翻转实验室" />
+    <meta
+      property="og:description"
+      content="能用五步把九格全部变黑吗？从一台复古掌机出发，旋转立方体，画一道题，在星图上回看自己的解法。"
+    />
+    <meta property="og:image" content="https://brooks02.github.io/grid-flip/docs/view/play.jpg" />
+    <meta property="og:image:alt" content="落日观测站前的 FLIP LAB 方格翻转掌机" />
+    <meta property="og:type" content="website" />
+    <title>FLIP LAB · 方格翻转实验室</title>
+    <link rel="icon" href="art/bot.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="art/flip192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/lab.css" />
+  </head>
+  <body>
+    <div id="world" aria-hidden="true">
+      <div id="scenery"></div>
+      <canvas id="weather"></canvas>
+    </div>
+    <header class="top">
+      <button type="button" class="wordmark" id="home" aria-label="FLIP LAB 返回掌机">
+        <svg viewBox="0 0 226 36" aria-hidden="true">
+          <g transform="translate(8 2) skewX(-13)" fill="currentColor" fill-rule="evenodd">
+            <path
+              d="M0 0h24v7H9v6h12v7H9v12H0zM26 0h9v24h13v8H26zM51 0h9v32h-9zM64 0h15q12 0 12 11T79 22h-6v10h-9zm9 7v8h5q4 0 4-4t-4-4z"
+            />
+            <path fill="#ff793d" d="M98 0h6v32h-6zM107 0h6v32h-6zM116 0h6v32h-6z" />
+            <path
+              d="M131 0h9v24h13v8h-22zm21 32L163 0h12l11 32h-10l-1.6-5.8h-10.9L162 32zm13.5-12.4h7L169 7zM188 0h17q10 0 10 8 0 5-5 7 6 1 6 8 0 9-11 9h-17zm9 6.6v5.9h6q3 0 3-3t-3-2.9zm0 12.3v6.5h6.5q3.2 0 3.2-3.2t-3.2-3.3z"
+            />
+          </g>
+        </svg>
+      </button>
+      <nav class="tabs" aria-label="主导航">
+        <button data-page="play" aria-current="page"><i data-i="pad"></i>掌机</button>
+        <button data-page="cube"><i data-i="cube"></i>立方</button>
+        <button data-page="make"><i data-i="pen"></i>造物台</button>
+        <button data-page="atlas"><i data-i="orbit"></i>星图</button>
+        <button data-page="lab"><i data-i="lab"></i>实验室</button>
+      </nav>
+      <div class="tools">
+        <button id="daily" class="glass" title="每日挑战" aria-label="每日挑战">
+          <i data-i="calendar"></i><span>每日挑战</span>
+        </button>
+        <button id="audio" class="glass circle" aria-label="关闭音效" title="关闭音效">
+          <i data-i="sound"></i>
+        </button>
+        <button id="help" class="glass circle" aria-label="玩法与快捷键" title="玩法与快捷键">
+          <i data-i="help"></i>
+        </button>
+      </div>
+    </header>
+    <main id="play">
+      <section id="device" aria-label="方格翻转掌机">
+        <div class="engraving">
+          <div class="machine-id"><b></b>FL–02</div>
+          <div class="grille" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <button class="config" id="config" aria-label="棋盘规则与设置">
+            <i data-i="sliders"></i><span>3×3</span><i data-i="down"></i>
+          </button>
         </div>
-
-        <div class="tools">
-          <button class="round" id="btn-lab" type="button" aria-label="打开实验室设置" title="实验室：规则 / 主题 / 数学透视">
-            <svg class="icon"><use href="#ico-lab"/></svg>
-          </button>
-          <button class="round" id="btn-audio" type="button" aria-label="开关音效" title="关闭音效">
-            <svg class="icon"><use href="#ico-sound"/></svg>
-          </button>
-          <button class="round" id="btn-help" type="button" aria-label="玩法说明" title="玩法说明">
-            <svg class="icon" viewBox="0 0 24 24"><path stroke-width="2.6" d="M7.5 8a4.5 4.5 0 1 1 6.4 3.8Q12 13 12 15m0 4.5v.1"/></svg>
-          </button>
-        </div>
-      </header>
-
-      <!-- 复古 LCD 屏 -->
-      <div class="bezel">
-        <div class="lcd">
-          <button id="goal-btn" class="goal" type="button" disabled>
-            <span id="target-preview" class="target-preview"></span>
-            <span class="goal-copy">
-              <span id="goal-label" class="goal-label">全部变黑</span>
-              <span id="goal-sub" class="goal-sub">最优 5 步</span>
-            </span>
-            <svg id="goal-arrow" class="icon goal-arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="stat">
-            <span class="stat-label">步数</span>
-            <div class="digits" id="lcd-digits"></div>
+        <div class="rim">
+          <div id="display">
+            <button id="goal" title="目标与解法">
+              <span id="preview"></span>
+              <span class="read"><strong id="goalName"></strong><span id="goalNote"></span></span>
+            </button>
+            <div class="counter"><span>步数</span><span id="moves"></span></div>
           </div>
         </div>
-      </div>
-
-      <!-- 实体键帽棋盘 -->
-      <div class="board" id="board" role="grid" aria-label="翻转棋盘"></div>
-
-      <!-- 主操作键 -->
-      <div class="controls">
-        <button class="action" id="btn-back" type="button" disabled>
-          <svg class="icon"><use href="#ico-undo"/></svg>
-          <span>撤销</span>
-        </button>
-        <button class="action" id="btn-restart" type="button">
-          <svg class="icon"><use href="#ico-reset"/></svg>
-          <span>重来</span>
-        </button>
-        <button class="action action-accent" id="btn-assist" type="button">
-          <svg class="icon"><use href="#ico-bulb"/></svg>
-          <span>提示</span>
-        </button>
-      </div>
-
-      <!-- 底部模式切换 + 扬声器格栅 -->
-      <div class="bottom">
-        <nav class="mode-nav" aria-label="游戏模式">
-          <button type="button" data-mode="classic" class="selected">经典</button>
-          <button type="button" data-mode="pattern">图案</button>
-          <button type="button" data-mode="random">随机</button>
-          <button type="button" data-mode="sandbox">自由</button>
-        </nav>
-        <div class="speaker" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i><i></i>
+        <div id="board" role="group" aria-label="棋盘"></div>
+        <div class="commands">
+          <button id="undo" class="switch"><i data-i="undo"></i>撤销</button>
+          <button id="reset" class="switch"><i data-i="reset"></i>重来</button>
+          <button id="hint" class="switch orange"><i data-i="bulb"></i>提示</button>
         </div>
+        <div class="foot">
+          <nav id="modes" aria-label="游戏模式">
+            <button data-mode="classic">经典</button><button data-mode="pattern">图案</button>
+            <button data-mode="random">随机</button><button data-mode="free">自由</button>
+          </nav>
+          <button class="disk" id="solve" title="解法与逐步演示" aria-label="解法与逐步演示">
+            <i data-i="play"></i>
+          </button>
+          <button class="disk" id="share" title="分享题目" aria-label="分享题目">
+            <i data-i="share"></i>
+          </button>
+        </div>
+      </section>
+      <div id="under">
+        <p id="caption" role="status"></p>
+        <div id="extra"></div>
       </div>
-    </section>
-
-    <!-- 底部极简提示 + 条件工具条 -->
-    <p id="note" class="note" role="status"></p>
-
-    <div id="context-bar" class="context-bar hidden">
-      <!-- 动态按模式/状态填充 -->
-      <button id="ctx-next-random" class="pill-btn hidden" type="button">换一题 / 下一关</button>
-      <button id="ctx-edit" class="pill-btn hidden" type="button">单格编辑：关</button>
-      <button id="ctx-clear" class="pill-btn hidden" type="button">全清 (0)</button>
-      <button id="ctx-fill" class="pill-btn hidden" type="button">全填</button>
-      <button id="ctx-share" class="pill-btn pill-accent hidden" type="button">复制分享码</button>
-      <button id="ctx-peek-off" class="pill-btn pill-warn hidden" type="button">关闭透视</button>
-      <button id="ctx-stop-demo" class="pill-btn pill-warn hidden" type="button">停止演示</button>
-    </div>
-  </main>
-
-  <!-- 弹窗 1：玩法说明 -->
-  <dialog id="help-dialog" aria-labelledby="help-title">
-    <div class="dialog-head">
-      <h2 id="help-title">怎么玩</h2>
-      <button class="round round-sm" data-close="help-dialog" type="button" aria-label="关闭">
-        <svg class="icon"><use href="#ico-close"/></svg>
+    </main>
+    <main id="cube" hidden></main>
+    <main id="make" hidden></main>
+    <main id="atlas" hidden></main>
+    <main id="lab" hidden></main>
+    <footer>
+      <button id="scene" title="切换场景、掌机外观与音乐">
+        <i data-i="pin"></i><span>落日观测站</span><i data-i="down"></i>
       </button>
-    </div>
-    <p>点任意一格，它和邻边格子会一起翻转状态。<strong>同一格连点两次（三态连点三次）就能还原。</strong></p>
-    <div class="examples" id="help-examples"></div>
-    <p class="help-modes">
-      <b>经典</b>：从全 0 出发，全部翻转到目标态。<br />
-      <b>图案</b>：从全 0 拼出 LCD 屏里的目标几何图案，点图案选关。<br />
-      <b>随机</b>：100% 可解随机残局，目标全部归零。<br />
-      <b>自由</b>：支持单格编辑自定义残局 + 生成分享链接。
-    </p>
-    <p class="help-keys">
-      <small>快捷键：<code>3×3</code> 下按数字 <code>1–9</code> 直接点击；方向键 + 空格可移动；<code>Z</code> 撤销，<code>R</code> 重来。点右上角齿轮可进实验室切换尺寸、邻域、三态、主题与 AI 逐步演示。</small>
-    </p>
-  </dialog>
-
-  <!-- 弹窗 2：9 关图案选择 -->
-  <dialog id="levels-dialog" aria-labelledby="levels-title">
-    <div class="dialog-head">
-      <h2 id="levels-title">选择图案关卡 · 0/9</h2>
-      <button class="round round-sm" data-close="levels-dialog" type="button" aria-label="关闭">
-        <svg class="icon"><use href="#ico-close"/></svg>
-      </button>
-    </div>
-    <div class="levels-grid" id="levels-grid"></div>
-  </dialog>
-
-  <!-- 弹窗 3：数学与规则实验室 -->
-  <dialog id="lab-dialog" class="lab-dialog" aria-labelledby="lab-title">
-    <div class="dialog-head">
-      <h2 id="lab-title">实验室 · 规则与数学透视</h2>
-      <button class="round round-sm" data-close="lab-dialog" type="button" aria-label="关闭">
-        <svg class="icon"><use href="#ico-close"/></svg>
-      </button>
-    </div>
-
-    <div class="lab-section">
-      <div class="lab-label">棋盘尺寸</div>
-      <div class="seg-row">
-        <button class="seg-btn active" data-size="3" type="button">3×3</button>
-        <button class="seg-btn" data-size="4" type="button">4×4</button>
-        <button class="seg-btn" data-size="5" type="button">5×5</button>
+      <div>
+        <button id="focus" title="专注模式" aria-label="专注模式"><i data-i="focus"></i></button>
+        <button id="full" title="全屏" aria-label="全屏"><i data-i="full"></i></button>
       </div>
-    </div>
-
-    <div class="lab-section">
-      <div class="lab-label">邻域规则</div>
-      <div class="seg-row seg-stack">
-        <button class="seg-btn active" data-rule="cross" type="button">十字邻边（上下左右）</button>
-        <button class="seg-btn" data-rule="moore" type="button">九宫格（含斜角）</button>
-        <button class="seg-btn" data-rule="torus" type="button">环形穿墙（边缘互通）</button>
+    </footer>
+    <canvas id="burst" aria-hidden="true"></canvas>
+    <dialog id="modal" aria-labelledby="heading">
+      <div class="modalHead">
+        <h2 id="heading"></h2>
+        <button id="close" class="circle ghost" aria-label="关闭"><i data-i="close"></i></button>
       </div>
-    </div>
-
-    <div class="lab-section">
-      <div class="lab-label">方块状态</div>
-      <div class="seg-row seg-2">
-        <button class="seg-btn active" data-states="2" type="button">二态 (0/1)</button>
-        <button class="seg-btn" data-states="3" type="button">三态 (0/1/2)</button>
-      </div>
-    </div>
-
-    <div class="lab-section">
-      <div class="lab-label">视觉主题</div>
-      <div class="seg-row">
-        <button class="seg-btn active" data-theme-choice="retro" type="button">复古掌机</button>
-        <button class="seg-btn" data-theme-choice="neon" type="button">暗夜霓虹</button>
-        <button class="seg-btn" data-theme-choice="cube" type="button">极客魔方</button>
-      </div>
-    </div>
-
-    <div class="lab-section lab-actions-row">
-      <button id="lab-toggle-labels" class="seg-btn" type="button">显示 0/1 数字：关</button>
-      <button id="lab-toggle-solution" class="seg-btn" type="button">透视最优解：关</button>
-    </div>
-
-    <button id="lab-auto-solve" class="btn-lab-primary" type="button">▶ AI 自动逐步演示最优解</button>
-
-    <div class="math-card" aria-label="有限域线性代数诊断">
-      <div class="lab-label">当前系统 · 有限域 F<sub id="math-field">2</sub> 诊断</div>
-      <div class="math-grid">
-        <div class="math-cell">
-          <span class="math-k">矩阵阶数</span>
-          <strong class="math-v" id="math-order">9 × 9</strong>
-        </div>
-        <div class="math-cell">
-          <span class="math-k">矩阵秩 Rank</span>
-          <strong class="math-v" id="math-rank">9</strong>
-        </div>
-        <div class="math-cell">
-          <span class="math-k">零空间 Nullity</span>
-          <strong class="math-v" id="math-nullity">0</strong>
-        </div>
-        <div class="math-cell">
-          <span class="math-k">当前剩余最优</span>
-          <strong class="math-v" id="math-optimal">5 步</strong>
-        </div>
-      </div>
-      <p class="math-desc" id="math-desc">满秩可逆：任意局面都有唯一最优解。</p>
-    </div>
-  </dialog>
-
-  <script src="js/solver.js" defer></script>
-  <script src="js/audio.js" defer></script>
-  <script src="js/app.js" defer></script>
-</body>
+      <div id="sheet"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <input id="importCard" type="file" hidden accept="image/png" />
+    <noscript>请开启 JavaScript 后再打开掌机。</noscript>
+    <script src="js/engine.js"></script>
+    <script src="js/dimensions.js"></script>
+    <script src="js/solver.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/world.js"></script>
+    <script src="js/graph.js"></script>
+    <script src="js/vendor/qrcode.js"></script>
+    <script src="js/cards.js"></script>
+    <script src="js/learn.js"></script>
+    <script src="js/surface.js"></script>
+    <script src="js/cube.js"></script>
+    <script src="js/studio.js"></script>
+    <script src="js/space.js"></script>
+    <script src="js/atlas.js"></script>
+    <script src="js/train.js"></script>
+    <script src="js/lab.js"></script>
+    <script src="js/app.js"></script>
+    <script src="js/main.js"></script>
+    <script src="js/install.js"></script>
+  </body>
 </html>

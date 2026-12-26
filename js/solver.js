@@ -1,308 +1,82 @@
-/**
- * FLIP LAB — GF(2) / GF(3) Linear Algebra Solver, Diagnostics & Pattern Generator
- * Supports cross (orthogonal), moore (8-neighbor), and torus (wrap-around) rules.
- */
+/* Classic v1 API, deterministic campaigns, challenges and share payloads. */
 (function (root) {
   'use strict';
-
-  function mod(n, p) {
-    return ((n % p) + p) % p;
-  }
-
-  function modInv(a, p) {
-    const v = mod(a, p);
-    if (p === 2) return v === 1 ? 1 : 0;
-    if (p === 3) return v === 1 ? 1 : v === 2 ? 2 : 0;
-    for (let x = 1; x < p; x++) {
-      if ((v * x) % p === 1) return x;
-    }
-    return 0;
-  }
-
-  /**
-   * Returns sorted unique indices affected when clicking cell `index`.
-   * @param {number} index
-   * @param {number} size
-   * @param {'cross'|'moore'|'torus'} rule
-   * @returns {number[]}
-   */
+  const M = root.FlipMath || require('./engine.js');
+  const { mod, zeros, grid, range, equal } = M;
   function getAffectedIndices(index, size, rule) {
-    const total = size * size;
-    if (index < 0 || index >= total) return [];
-    const r = Math.floor(index / size);
-    const c = index % size;
-    const set = new Set([index]);
-
-    if (rule === 'moore') {
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          const nr = r + dr;
-          const nc = c + dc;
-          if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
-            set.add(nr * size + nc);
-          }
-        }
-      }
-    } else if (rule === 'torus') {
-      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-      for (const [dr, dc] of dirs) {
-        set.add(mod(r + dr, size) * size + mod(c + dc, size));
-      }
-    } else {
-      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-      for (const [dr, dc] of dirs) {
-        const nr = r + dr;
-        const nc = c + dc;
-        if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
-          set.add(nr * size + nc);
-        }
-      }
-    }
-
-    return Array.from(set).sort((a, b) => a - b);
+    return grid(size, rule, 2).cols[index]?.slice() || [];
   }
-
   function applyClick(board, index, size, rule, states) {
-    const p = states === 3 ? 3 : 2;
-    const next = board.slice();
-    const affected = getAffectedIndices(index, size, rule);
-    for (let i = 0; i < affected.length; i++) {
-      next[affected[i]] = mod(next[affected[i]] + 1, p);
-    }
-    return next;
+    return grid(size, rule, states).apply(board, index);
   }
-
-  function applyClicks(board, clickCounts, size, rule, states) {
-    const p = states === 3 ? 3 : 2;
-    const next = board.slice();
-    for (let i = 0; i < clickCounts.length; i++) {
-      const cnt = mod(clickCounts[i], p);
-      if (cnt === 0) continue;
-      const affected = getAffectedIndices(i, size, rule);
-      for (let j = 0; j < affected.length; j++) {
-        next[affected[j]] = mod(next[affected[j]] + cnt, p);
-      }
-    }
-    return next;
+  function applyClicks(board, clicks, size, rule, states) {
+    return grid(size, rule, states).project(clicks, board);
   }
-
-  function buildAugmentedMatrix(board, target, size, rule, p) {
-    const n = size * size;
-    const mat = Array.from({ length: n }, () => new Array(n + 1).fill(0));
-
-    for (let col = 0; col < n; col++) {
-      const affected = getAffectedIndices(col, size, rule);
-      for (let i = 0; i < affected.length; i++) {
-        mat[affected[i]][col] = 1;
-      }
-    }
-
-    for (let row = 0; row < n; row++) {
-      const tVal = Array.isArray(target) ? target[row] : target;
-      mat[row][n] = mod(tVal - board[row], p);
-    }
-
-    return mat;
-  }
-
-  /**
-   * Solves A * x = (target - board) mod p via Gauss-Jordan elimination.
-   * Returns { solvable, clicks, totalClicks, freeCount, rank, sizeN }.
-   */
   function solveBoard(board, target, size, rule, states) {
-    const p = states === 3 ? 3 : 2;
-    const n = size * size;
-    const mat = buildAugmentedMatrix(board, target, size, rule, p);
-
-    const pivotColForRow = new Array(n).fill(-1);
-    const isPivotCol = new Array(n).fill(false);
-    let pivotRow = 0;
-
-    for (let col = 0; col < n && pivotRow < n; col++) {
-      let sel = -1;
-      for (let r = pivotRow; r < n; r++) {
-        if (mat[r][col] !== 0) {
-          sel = r;
-          break;
-        }
-      }
-      if (sel === -1) continue;
-
-      if (sel !== pivotRow) {
-        const tmp = mat[sel];
-        mat[sel] = mat[pivotRow];
-        mat[pivotRow] = tmp;
-      }
-
-      const inv = modInv(mat[pivotRow][col], p);
-      for (let c = col; c <= n; c++) {
-        mat[pivotRow][c] = mod(mat[pivotRow][c] * inv, p);
-      }
-
-      for (let r = 0; r < n; r++) {
-        if (r === pivotRow || mat[r][col] === 0) continue;
-        const factor = mat[r][col];
-        for (let c = col; c <= n; c++) {
-          mat[r][c] = mod(mat[r][c] - factor * mat[pivotRow][c], p);
-        }
-      }
-
-      pivotColForRow[pivotRow] = col;
-      isPivotCol[col] = true;
-      pivotRow++;
-    }
-
-    const rank = pivotRow;
-    const nullity = n - rank;
-
-    for (let r = pivotRow; r < n; r++) {
-      if (mat[r][n] !== 0) {
-        return {
-          solvable: false,
-          clicks: null,
-          totalClicks: 0,
-          freeCount: nullity,
-          rank,
-          sizeN: n,
-        };
-      }
-    }
-
-    const freeCols = [];
-    for (let c = 0; c < n; c++) {
-      if (!isPivotCol[c]) freeCols.push(c);
-    }
-
-    const particular = new Array(n).fill(0);
-    for (let r = 0; r < pivotRow; r++) {
-      particular[pivotColForRow[r]] = mat[r][n];
-    }
-
-    let best = particular;
-    let bestSum = particular.reduce((a, b) => a + b, 0);
-
-    const combos = Math.pow(p, freeCols.length);
-    if (freeCols.length > 0 && combos <= 4096) {
-      const candidate = new Array(n);
-      const freeVals = new Array(freeCols.length).fill(0);
-
-      for (let mask = 1; mask < combos; mask++) {
-        let tmp = mask;
-        for (let f = 0; f < freeCols.length; f++) {
-          freeVals[f] = tmp % p;
-          tmp = Math.floor(tmp / p);
-        }
-
-        for (let i = 0; i < n; i++) candidate[i] = 0;
-        let currentSum = 0;
-        for (let f = 0; f < freeCols.length; f++) {
-          candidate[freeCols[f]] = freeVals[f];
-          currentSum += freeVals[f];
-        }
-
-        for (let r = 0; r < pivotRow; r++) {
-          const pc = pivotColForRow[r];
-          let val = mat[r][n];
-          for (let f = 0; f < freeCols.length; f++) {
-            const fc = freeCols[f];
-            if (mat[r][fc] !== 0 && freeVals[f] !== 0) {
-              val -= mat[r][fc] * freeVals[f];
-            }
-          }
-          val = mod(val, p);
-          candidate[pc] = val;
-          currentSum += val;
-          if (currentSum >= bestSum) break;
-        }
-
-        if (currentSum < bestSum) {
-          bestSum = currentSum;
-          best = candidate.slice();
-        }
-      }
-    }
-
+    const sys = grid(size, rule, states);
+    const sol = sys.solve(board, Array.isArray(target) ? target : zeros(sys.m).fill(target));
     return {
-      solvable: true,
-      clicks: best,
-      totalClicks: bestSum,
-      freeCount: freeCols.length,
-      rank,
-      sizeN: n,
+      solvable: sol.ok,
+      clicks: sol.clicks,
+      totalClicks: sol.steps ?? 0,
+      exact: sol.exact,
+      freeCount: sys.d,
+      rank: sys.rank,
+      sizeN: sys.m,
+      witness: sol.witness,
     };
   }
-
-  /**
-   * Computes algebraic properties of the linear operator A over GF(states).
-   */
   function analyzeSystem(size, rule, states) {
-    const p = states === 3 ? 3 : 2;
-    const n = size * size;
-    const zeros = new Array(n).fill(0);
-    const res = solveBoard(zeros, zeros, size, rule, p);
-    const nullity = n - res.rank;
+    const sys = grid(size, rule, states);
     return {
       size,
       rule,
-      states: p,
-      sizeN: n,
-      rank: res.rank,
-      nullity,
-      invertible: nullity === 0,
-      reachableDenom: Math.pow(p, nullity),
+      states,
+      sizeN: sys.m,
+      rank: sys.rank,
+      nullity: sys.d,
+      invertible: sys.d === 0,
+      reachableDenom: Number(sys.denom),
     };
   }
-
   function isBoardSolved(board, target) {
-    for (let i = 0; i < board.length; i++) {
-      const tVal = Array.isArray(target) ? target[i] : target;
-      if (board[i] !== tVal) return false;
-    }
-    return true;
+    return Array.isArray(target) ? equal(board, target) : board.every((x) => x === target);
   }
-
-  function generateSolvablePuzzle(size, rule, states, targetValue, scrambleClicks) {
-    const p = states === 3 ? 3 : 2;
-    const n = size * size;
-    const targetVal = mod(targetValue, p);
-    const clicksGoal = Math.max(1, Math.min(scrambleClicks || 3, n * (p - 1)));
-
-    for (let attempt = 0; attempt < 25; attempt++) {
-      const board = new Array(n).fill(targetVal);
-      const clickCounts = new Array(n).fill(0);
-
-      let placed = 0;
-      let guard = 0;
-      while (placed < clicksGoal && guard < 200) {
-        guard++;
-        const idx = Math.floor(Math.random() * n);
-        if (p === 2 && clickCounts[idx] >= 1) continue;
-        if (p === 3 && clickCounts[idx] >= 2) continue;
-        clickCounts[idx]++;
-        placed++;
+  // Scramble by inverse clicks, also in ternary mode. A bounded retry chooses
+  // a challenge with a verified minimum close to the requested difficulty.
+  function generateSolvablePuzzle(size, rule, states, targetValue, scrambleClicks, rng = Math.random) {
+    const sys = grid(size, rule, states),
+      goal = zeros(sys.m).fill(targetValue);
+    const wanted = Math.min(sys.m * (states - 1), Math.max(1, scrambleClicks || 3));
+    let chosen,
+      score = 0;
+    for (let k = 0; k < 7; k++) {
+      const pool = range(sys.m * (states - 1)).map((i) => i % sys.m);
+      let start = goal.slice();
+      for (let j = 0; j < wanted; j++) {
+        const i = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+        start = sys.apply(start, i, -1);
       }
-
-      for (let idx = 0; idx < n; idx++) {
-        const cnt = clickCounts[idx];
-        if (cnt === 0) continue;
-        const affected = getAffectedIndices(idx, size, rule);
-        for (let j = 0; j < affected.length; j++) {
-          board[affected[j]] = mod(board[affected[j]] - cnt, p);
-        }
+      if (equal(start, goal)) continue;
+      const res = sys.solve(start, goal);
+      if (res.steps > score) {
+        score = res.steps;
+        chosen = start;
       }
-
-      if (!isBoardSolved(board, targetVal)) {
-        return board;
-      }
+      if (!res.exact || score === wanted) break;
     }
-
-    const center = Math.floor(n / 2);
-    const fallback = new Array(n).fill(targetVal);
-    const affected = getAffectedIndices(center, size, rule);
-    for (let i = 0; i < affected.length; i++) {
-      fallback[affected[i]] = mod(fallback[affected[i]] - 1, p);
-    }
-    return fallback;
+    return chosen || sys.apply(goal, 0, -1);
+  }
+  function daily(date) {
+    // All players use the same local calendar day, independent of settings.
+    const seed = Number(date.replaceAll('-', ''));
+    const rng = M.seeded(seed ^ 0xf11f);
+    const n = [3, 4, 5, 4, 5, 3, 4][seed % 7];
+    const rule = ['cross', 'cross', 'torus', 'moore', 'cross'][seed % 5];
+    const p = seed % 6 === 0 ? 3 : 2;
+    const target = zeros(n * n);
+    const start = generateSolvablePuzzle(n, rule, p, 0, (n === 3 ? 4 : 5) + (seed % 4), rng);
+    return { n, rule, p, target, start };
   }
 
   // 9 classic 3x3 target shapes (starting from all-0, fill with state = states - 1)
@@ -377,66 +151,212 @@
     return clicks;
   }
 
-  /**
-   * Returns 9 guaranteed-solvable target patterns starting from all-0.
-   * Each item: { name, target: number[], optimal: number }
-   */
   function getTargetPatterns(size, rule, states) {
-    const p = states === 3 ? 3 : 2;
-    const fillVal = p === 3 ? 2 : 1;
-    const n = size * size;
-    const zeros = new Array(n).fill(0);
-
-    if (size === 3 && rule === 'cross') {
-      return CLASSIC_3X3_PATTERNS.map((item) => {
-        const target = item.bits.split('').map((ch) => (ch === '1' ? fillVal : 0));
-        const sol = solveBoard(zeros, target, size, rule, p);
-        return {
-          name: item.name,
-          target,
-          optimal: sol.solvable ? sol.totalClicks : 0,
-        };
-      });
-    }
-
+    const sys = grid(size, rule, states),
+      blank = zeros(sys.m),
+      used = new Set();
     const names = [
-      '星芒中心', '对角双印', '南北共振',
-      '东西对称', '四角封印', '斜线脉冲',
-      '菱形阵列', '五星聚能', '边界交错',
+      '星芒中心',
+      '对角双印',
+      '南北共振',
+      '东西对称',
+      '四角封印',
+      '斜线脉冲',
+      '菱形阵列',
+      '五星聚能',
+      '边界交错',
     ];
-    const used = new Set();
-    const out = [];
-
+    const patterns = [];
     for (let k = 0; k < 9; k++) {
-      let clicks = buildSeededPattern(size, k, p === 3 ? 1 : 1);
-      let target = applyClicks(zeros, clicks, size, rule, p);
-      let key = target.join('');
-
-      // Ensure non-zero and distinct patterns
-      if (isBoardSolved(target, 0) || used.has(key)) {
-        for (let alt = 0; alt < n; alt++) {
-          const tweaked = clicks.slice();
-          tweaked[alt] = mod(tweaked[alt] + 1, p);
-          const cand = applyClicks(zeros, tweaked, size, rule, p);
-          const cKey = cand.join('');
-          if (!isBoardSolved(cand, 0) && !used.has(cKey)) {
-            target = cand;
-            key = cKey;
+      const standard = size === 3 && rule === 'cross';
+      const preset = CLASSIC_3X3_PATTERNS[k];
+      const clicks = buildSeededPattern(size, k, 1);
+      let target = standard ? [...preset.bits].map((x) => +x * (states - 1)) : sys.project(clicks);
+      const taken = (t) => !t.some(Boolean) || used.has(t.join(''));
+      if (taken(target)) {
+        for (let j = 0; j < sys.m; j++) {
+          const other = sys.apply(target, j);
+          if (!taken(other)) {
+            target = other;
             break;
           }
         }
       }
-
-      used.add(key);
-      const sol = solveBoard(zeros, target, size, rule, p);
-      out.push({
-        name: names[k],
-        target,
-        optimal: sol.solvable ? sol.totalClicks : 0,
-      });
+      if (taken(target)) continue;
+      used.add(target.join(''));
+      const solution = sys.solve(blank, target);
+      if (solution.ok)
+        patterns.push({
+          name: standard ? preset.name : names[k],
+          target,
+          optimal: solution.exact ? solution.steps : null,
+        });
     }
+    return patterns;
+  }
 
-    return out;
+  // A share contains only the puzzle, never the private history or answer.
+  const rules = ['cross', 'moore', 'torus'];
+  function digits(s, m, p) {
+    if (
+      typeof s !== 'string' ||
+      s.length !== m ||
+      [...s].some((c) => !['0', '1', '2'].includes(c) || Number(c) >= p)
+    )
+      throw new Error('Invalid cell');
+    return Array.from(s, Number);
+  }
+  function pack(a) {
+    const obj = { v: 2, s: a.n, r: a.rule, k: a.p, b: a.start.join(''), t: a.target.join('') };
+    if (a.rule === 'graph') {
+      obj.g = a.points;
+      obj.e = a.edges;
+    }
+    return (
+      '#flip=' + btoa(JSON.stringify(obj)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+    );
+  }
+  // A short, versioned wire format for QR symbols. The full JSON puzzle
+  // format stays available for old links and embedded PNG metadata.
+  const cardRules = [...rules, 'graph'];
+  function compact(a) {
+    const graph = a.rule === 'graph',
+      side = graph ? a.points.length : a.n;
+    const data = [1, side, cardRules.indexOf(a.rule), a.p];
+    function add(values, p) {
+      const step = p === 2 ? 8 : 5;
+      for (let i = 0; i < values.length; i += step) {
+        let v = 0;
+        for (let j = 0; j < step && i + j < values.length; j++) v += values[i + j] * p ** j;
+        data.push(v);
+      }
+    }
+    add(a.start.concat(a.target), a.p);
+    if (graph) {
+      for (const [x, y] of a.points) {
+        const value = x * 1024 + y;
+        data.push(value >>> 16, (value >>> 8) & 255, value & 255);
+      }
+      const adj = zeros(side * side);
+      for (const [i, j] of a.edges) adj[i * side + j] = 1;
+      // Sparse graphs fit better as ordered pairs. Payload length alone
+      // distinguishes this representation from a complete adjacency bitmap.
+      if (2 * a.edges.length < Math.ceil(adj.length / 8)) {
+        adj.forEach((edge, k) => {
+          if (edge) data.push(Math.floor(k / side), k % side);
+        });
+      } else add(adj, 2);
+    }
+    return (
+      '#p=' +
+      btoa(String.fromCharCode(...data))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replace(/=+$/, '')
+    );
+  }
+  function unpackCompact(code) {
+    const raw = atob(code.replaceAll('-', '+').replaceAll('_', '/'));
+    let offset = 0;
+    function take() {
+      if (offset >= raw.length) throw Error('Truncated card');
+      return raw.charCodeAt(offset++);
+    }
+    if (take() !== 1) return null;
+    const side = take(),
+      rule = cardRules[take()],
+      p = take(),
+      graph = rule === 'graph';
+    if (!rule || ![2, 3].includes(p) || (graph ? side < 2 || side > 32 : side < 3 || side > 12))
+      return null;
+    const m = graph ? side : side * side;
+    function read(size, base) {
+      const step = base === 2 ? 8 : 5,
+        values = [];
+      while (values.length < size) {
+        let v = take();
+        for (let k = 0; k < step && values.length < size; k++) {
+          values.push(v % base);
+          v = Math.floor(v / base);
+        }
+        if (v) throw Error('Invalid digits');
+      }
+      return values;
+    }
+    const digits = read(2 * m, p);
+    const puzzle = { n: graph ? 0 : side, p, rule, start: digits.slice(0, m), target: digits.slice(m) };
+    if (graph) {
+      puzzle.points = range(side).map(() => {
+        const v = take() * 65536 + take() * 256 + take();
+        return [Math.floor(v / 1024), v % 1024];
+      });
+      if (raw.length - offset < Math.ceil((m * m) / 8)) {
+        puzzle.edges = [];
+        while (offset < raw.length) {
+          const i = take(),
+            j = take();
+          if (i >= m || j >= m || i === j) return null;
+          puzzle.edges.push([i, j]);
+        }
+      } else puzzle.edges = read(m * m, 2).flatMap((x, i) => (x ? [[Math.floor(i / m), i % m]] : []));
+    }
+    if (offset !== raw.length || compact(puzzle) !== '#p=' + code) return null;
+    return unpack(pack(puzzle));
+  }
+  function unpack(input) {
+    if (typeof input !== 'string' || input.length > 16000) return null;
+    const small = input.trim().match(/#p=([a-zA-Z0-9_-]{1,480})$/);
+    if (small) {
+      try {
+        return unpackCompact(small[1]);
+      } catch {
+        return null;
+      }
+    }
+    const found = input.trim().match(/#(flip|state)=([a-zA-Z0-9+/_=-]+)$/);
+    if (!found) return null;
+    try {
+      const obj = JSON.parse(atob(found[2].replaceAll('-', '+').replaceAll('_', '/')));
+      const { s: n, r: rule, k: p } = obj,
+        legacy = found[1] === 'state';
+      if (![2, 3].includes(p) || (!legacy && obj.v !== 2)) return null;
+      let m,
+        graph = {};
+      if (rule === 'graph' && !legacy) {
+        if (
+          !Array.isArray(obj.g) ||
+          obj.g.length < 2 ||
+          obj.g.length > 32 ||
+          !Array.isArray(obj.e) ||
+          obj.e.length > 992
+        )
+          return null;
+        m = obj.g.length;
+        const pair = (v, l, h) =>
+          Array.isArray(v) && v.length === 2 && v.every((x) => Number.isInteger(x) && x >= l && x <= h);
+        if (
+          !obj.g.every((t) => pair(t, 0, 1000)) ||
+          !obj.e.every((t) => pair(t, 0, m - 1) && t[0] !== t[1])
+        )
+          return null;
+        if (new Set(obj.e.map((t) => t.join(','))).size !== obj.e.length) return null;
+        graph = { points: obj.g, edges: obj.e };
+      } else {
+        if (!rules.includes(rule) || !Number.isInteger(n) || n < 3 || n > 12) return null;
+        m = n * n;
+      }
+      return {
+        n: rule === 'graph' ? 0 : n,
+        rule,
+        p,
+        start: digits(obj.b, m, p),
+        target: legacy ? zeros(m).fill(p - 1) : digits(obj.t, m, p),
+        ...(legacy ? { legacy: true } : {}),
+        ...graph,
+      };
+    } catch {
+      return null;
+    }
   }
 
   const api = {
@@ -449,10 +369,12 @@
     isBoardSolved,
     generateSolvablePuzzle,
     getTargetPatterns,
+    daily,
+    pack,
+    compact,
+    unpack,
+    rules,
   };
-
   root.GridSolver = api;
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = api;
-  }
-})(typeof window !== 'undefined' ? window : globalThis);
+  if (typeof module !== 'undefined') module.exports = api;
+})(globalThis);

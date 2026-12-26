@@ -1,84 +1,104 @@
 # FLIP LAB · 方格翻转实验室
 
-> **外面像复古掌机玩具，里面藏着有限域线性代数实验室。**  
-> 一款零依赖、离线即玩的邻边翻转益智游戏与 $\mathbb{F}_2 / \mathbb{F}_3$ 数学实验台。
+点一格，自己和上下左右一起翻转。**从全白出发，你能用 5 步把九格全变黑吗？**
 
-![Version](https://img.shields.io/badge/version-v1.0.0-f55528)
-![License](https://img.shields.io/badge/license-MIT-blue)
-![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
+[打开掌机](https://brooks02.github.io/grid-flip/) · [48 秒实机演示](https://brooks02.github.io/grid-flip/docs/preview.mp4) · [今天的挑战](https://brooks02.github.io/grid-flip/#daily) · [English](README.en.md)
 
----
+[![落日观测站前的 FLIP LAB 掌机。中间一格被按下，五格变黑。](docs/view/play.jpg)](https://brooks02.github.io/grid-flip/)
 
-## 快速开始
+<details>
+<summary>看一眼第一题的解法</summary>
 
-- **直接游玩**：双击打开 [index.html](index.html)（无需安装、无需联网、`file://` 直接运行）
-- **在线部署**：推到 GitHub 后开启 **GitHub Pages**（选 `main` 分支根目录）即可免费在线试玩
-- **本地运行测试**：
-  ```bash
-  node tests/solver.test.js
-  ```
+按四个角和中心，顺序随意。四个角各翻一次，四条边的中点各翻三次，中心翻一次。每格都翻了奇数次。
 
----
+再试一下按键序列 `1 2 5 2 3 7 9`，然后点掌机下方的「查看我的星轨」。第二步为什么多花了两步？拖动时间轴，可以看到离终点的最少步数从 4 回到了 5。
 
-## 核心特性（v1.0.0）
+</details>
 
-- **4 种游玩模式（切换模式保留各自进度）**
-  - **经典**：从全 `0` 出发，翻转到全满状态（`3×3` 十字二态最优只需 **5 步**）
-  - **图案**：从全 `0` 拼出 **9 种几何目标图案**（十字星、双轨、对角、U 型等），点击 LCD 图案可打开选关面板并自动记录进度
-  - **随机**：100% 保证可解的随机残局挑战，难度随关卡递增，目标全部归零
-  - **自由**：支持**单格编辑**自定义残局，一键生成 `#state=...` **分享链接**
-- **隐藏式「实验室（⚙）」抽屉**
-  - **棋盘尺寸**：`3×3` / `4×4` / `5×5`
-  - **邻域规则**：`十字邻边` / `九宫格（含斜角）` / `环形穿墙（边缘互通）`
-  - **状态空间**：`二态 (0/1)` / `三态 (0/1/2)`
-  - **视觉主题**：`复古掌机`（默认）/ `暗夜霓虹` / `极客魔方`
-  - **智能求解与演示**：实时最优步数、`透视最优解` 角标、`AI 自动逐步演示`
-  - **实时数学诊断**：展示当前规则对应的有限域矩阵阶数、秩（Rank）、零空间维度（Nullity）及可达比例
-- **细腻手感**
-  - 悬停预览受影响的邻边范围
-  - 36ms 涟漪翻转动画 + Web Audio 轻量音效 + 七段数码管步数显示
-  - 快捷键：`3×3` 下按数字 **`1–9`** 直接点击；方向键导航；`Z` 撤销；`R` 重置
+**再来一道 [七步挑战](https://brooks02.github.io/grid-flip/#p=AQQAAgAAJYE)。** 目标只有五个黑格，却是 4×4 从全白出发最远的 32 幅图案之一。
 
----
+## 同一条规则，五种玩法
 
-## 数学原理一览（十字邻边 · 二态 $\mathbb{F}_2$）
+| 入口 | 可以做什么 |
+| --- | --- |
+| [掌机](https://brooks02.github.io/grid-flip/) | 3×3 到 12×12，十字、九宫、环形三种规则，黑白或三态。经典、图案、随机、自由和每日挑战都可以玩。 |
+| [星核立方](https://brooks02.github.io/grid-flip/#cube) | 拖动立方体，再点一块棱边上的灯。相邻面和展开图会同步改变。三种尺寸分别有 24、54、96 格。 |
+| [造物台](https://brooks02.github.io/grid-flip/#make) | 画出目标，印一个字，或给 2 到 32 个点连线。可以检查、修复和分享自己出的题。 |
+| [状态星图](https://brooks02.github.io/grid-flip/#atlas-4) | 一颗星代表一整张棋盘。沿金线重放最短路线，或者在 16 个互不相通的星域之间切换。 |
+| [实验室](https://brooks02.github.io/grid-flip/#proof) | 动手验证一个无解反例，观察翻转矩阵，查询大棋盘可达率，再训练一个小神经网络。 |
 
-点击向量 $x \in \mathbb{F}_p^{N^2}$ 与目标盘面变化满足线性方程组：
+[![立方体与六面展开图](docs/view/cube.jpg)](https://brooks02.github.io/grid-flip/#cube)
 
-$$A x \equiv (y_{\text{target}} - y_{\text{current}}) \pmod p$$
+[![四阶棋盘的一个星域，含 4096 种状态](docs/view/atlas.jpg)](https://brooks02.github.io/grid-flip/#atlas-4)
 
-由于 $\mathbb{F}_p$ 上加法满足交换律与结合律，**点击顺序不影响最终结果**；二态下同一格点两次等价于未点。
+## 棋盘越大，能到达的图案占比越小吗？
 
-| 棋盘尺寸 | 矩阵阶数 | $\mathbb{F}_2$ 秩 (Rank) | 零空间维度 (Nullity) | 可达目标比例 |
-| :---: | :---: | :---: | :---: | :---: |
-| **3×3** | `9 × 9` | `9` | `0` | `100%`（唯一解） |
-| **4×4** | `16 × 16` | `12` | `4` | `1/16` |
-| **5×5** | `25 × 25` | `23` | `2` | `1/4` |
+普通十字、黑白二态、边界不相连时，答案在相邻几个尺寸之间就会改变。
 
----
+| 边长 | 全部图案 | 从全白能到达 | 可达比例 |
+| ---: | ---: | ---: | ---: |
+| 3 | 512 | 512 | 100% |
+| 4 | 65,536 | 4,096 | 1/16 |
+| 5 | 33,554,432 | 8,388,608 | 1/4 |
+| 6 | 68,719,476,736 | 68,719,476,736 | 100% |
 
-## 项目结构
+在 [4×4 实验](https://brooks02.github.io/grid-flip/#proof) 里，盯住带框的八个格子。每次恰好翻转其中两个，所以这八格中黑格数量的奇偶性永远不变。只涂黑其中一格的目标一定无解。
 
-```text
-grid-flip/
-├── index.html                    # 主入口（复古掌机 + 实验室弹窗）
-├── css/
-│   └── style.css                 # 三套主题样式与响应式布局
-├── js/
-│   ├── solver.js                 # GF(2)/GF(3) 高斯-若尔当求解、系统诊断与图案生成
-│   ├── audio.js                  # Web Audio API 轻量音效合成
-│   └── app.js                    # 状态管理、涟漪动画、自动演示与分享码
-├── tests/
-│   └── solver.test.js            # Node.js 单元测试套件
-├── .github/workflows/test.yml    # GitHub Actions 自动化测试
-├── LICENSE                       # MIT License
-└── README.md
+[尺寸图谱](https://brooks02.github.io/grid-flip/#sizes) 能分析行列各为 1 到 10,000 的普通黑白十字棋盘。它直接计算独立约束的数量，无须创建一亿个按钮。具体推导和最短解算法见 [数学说明](docs/math.md)。
+
+## 能教会一个小网络吗？
+
+[打开 AI 训练](https://brooks02.github.io/grid-flip/#learn)，直接开始训练。看过 3×3 的九次点击后，模型在小棋盘上全对，换成 9×9 却可能一次都预测不完整。点「看它错在哪」，可以接手它错判的那道题。
+
+[![训练损失和棋盘预测的并排对照](docs/view/learn.jpg)](https://brooks02.github.io/grid-flip/#learn)
+
+改用跨边界的最短距离，再补一次 5×5 中心点击，结果会怎样？「跑四组对照」会在本机重新训练四个模型。网络预测每次点击的作用范围，线性代数求解器据此规划，真实棋盘负责验算。[实验设计、结果和复现步骤](research/README.md)
+
+## 在自己的电脑上玩
+
+- 下载并解压项目，直接打开 [index.html](index.html)。运行游戏不需要账号、后端、构建工具或外部 CDN。
+- 也可以运行 `node tools/bundle.js`，生成独立的 `dist/flip-lab.html`。这一个文件包含场景和可选音乐。
+- 在支持离线缓存的浏览器中，在线版首次联网缓存完成后可以离线重开。桌面和手机浏览器的安装入口因平台而异。
+- 点场景名或定位图标切换外观，点「轨道 · Orbit」播放音乐。键盘可用 1–9 操作九宫格，方向键和空格选择格子，Z 撤销，Y 恢复，H 提示，R 重来。
+- 进度与偏好保存在当前浏览器。旧版同一网站的通关标记和偏好会被读取，旧版 `#state=` 链接仍以自由模式打开。换设备时，可以分享题目，个人记录不会自动同步。
+
+## 分享一道题
+
+用分享键保存 PNG 题卡、放大二维码或复制挑战链接。朋友扫码即可在线打开同一道题，二维码由浏览器本地生成。要离线导入，可以把原图拖进游戏，或从「造物台 → 导入题卡」载入。聊天软件有时会删掉图片中的题码，导入请使用原文件。
+
+通关 3×3 或 4×4 的普通黑白十字题后，还能保存一张星轨卡。图片上会显示步数与路线，内嵌题码只带规则、起点和目标。自定义连线题还会带节点位置和边。
+
+<details>
+<summary>更多实机画面</summary>
+
+![造物台画出一颗心](docs/view/studio.jpg)
+![星链编辑器中的单向回路](docs/view/arrow.jpg)
+![一次七步通关的路线复盘](docs/view/trail.jpg)
+![八格奇偶不变量](docs/view/proof.jpg)
+![前一百种边长的可达性](docs/view/sizes.jpg)
+<img src="docs/view/evening.jpg" width="310" alt="雨夜霓虹城的手机界面">
+
+</details>
+
+## 开发与验证
+
+游戏与求解器采用原生 JavaScript、CSS、Canvas 和 SVG。二维码使用随仓库分发的 [qrcode-generator 1.4.4](js/vendor/qrcode.js)，文件头保留作者和 MIT 许可。推荐使用 Node.js 20 或更新版本运行命令。下列核心测试无第三方依赖。
+
+```sh
+node tests/solver.test.js
+node tests/torus-exhaustive.js
+node tools/bundle.js
 ```
 
----
+首条命令也会运行数学和实验测试。第二条可选，用穷举独立核对一道 12×12 三态环形题的全部 129,140,163 组解。浏览器测试需要安装 Python Playwright 和对应浏览器。
 
-## 演进路线图（Roadmap）
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser_test.py --web
+python tests/browser_test.py --bundle dist/flip-lab.html
+```
 
-- [x] **v1.0.0** — 复古掌机融合版 + 9 关图案闯关 + 通用 $\mathbb{F}_2/\mathbb{F}_3$ 求解实验室 + 自动化测试
-- [ ] **v2.0（计划）** — **跳出方格**：Python 图拓扑环境（任意图 / 3D 表面）与非线性规则（障碍格、概率失效、单向触发），对比 A* / MCTS / RL
-- [ ] **v3.0（计划）** — **联动 Mini-GPT**：用自研 Transformer 探索有限域翻转的 **Grokking（顿悟）**、CoT 推理评测与棋盘注意力热力图可视化
+提交新静态资源时，同步更新 [离线资源清单和缓存版本](sw.js)。打包脚本会内嵌本地代码和资源，生成文件不提交到仓库。
+
+[数学说明](docs/math.md) · [可复现实验](research/README.md) · [画面与声音](docs/art.md) · [MIT 许可](LICENSE)

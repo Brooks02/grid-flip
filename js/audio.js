@@ -12,7 +12,11 @@
     if (!ctx) {
       const AudioCtx = root.AudioContext || root.webkitAudioContext;
       if (!AudioCtx) return null;
-      ctx = new AudioCtx();
+      try {
+        ctx = new AudioCtx();
+      } catch {
+        return null;
+      }
     }
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});

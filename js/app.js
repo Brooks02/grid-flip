@@ -1,982 +1,953 @@
-/**
- * FLIP · 方格翻转实验室 — v1.0 Fusion Controller
- * Combines tactile retro-handheld minimalism + 9-pattern campaign
- * with GF(2)/GF(3) linear algebra solver, multi-rule Lab & AI auto-demo.
- */
-(function () {
+/* Play session. Only human moves can earn an independent clear.
+ * All modes keep separate undo histories. Demonstrations never overwrite them. */
+(function (F, M, S, fx) {
   'use strict';
-
-  const Solver = window.GridSolver;
-  const SFX = window.SoundFX;
-  const STORAGE_KEY = 'flip-lab-v1';
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-  const RULE_NAMES = {
-    cross: '十字',
-    moore: '九宫',
-    torus: '环形',
+  const {
+    $,
+    all,
+    on,
+    icon,
+    bind,
+    title,
+    prefs,
+    mini,
+    bot,
+    digits,
+    btn,
+    dialog,
+    close,
+    toast,
+    segment,
+    choose,
+    group,
+    sequence,
+    describe,
+  } = F;
+  const { zeros, range, grid, equal } = M;
+  const { operator, diagram } = F.graph;
+  const blank = (n) => zeros(n * n);
+  const cache = new Map(),
+    campaigns = new Map();
+  const record = F.loadObject('flip-scores-v2');
+  const oldPassed = new Set(Array.isArray(F.legacy.passed) ? F.legacy.passed : []);
+  const modeNames = {
+    classic: '经典',
+    pattern: '图案',
+    random: '随机',
+    free: '自由',
+    daily: '每日挑战',
+    custom: '自制关卡',
   };
-
-  const SEGMENT_PATHS = [
-    'M2 0h10l-2 2H4z',
-    'M12.5 .5v9l-1.3 1.3L10 9.5V3z',
-    'M12.5 21.5l-2.5-2.5v-6.5l1.2-1.3 1.3 1.3z',
-    'M2 22l2-2h6l2 2z',
-    'M1.5 21.5v-9l1.3-1.3L4 12.5V19z',
-    'M1.5 .5L4 3v6.5l-1.2 1.3-1.3-1.3z',
-    'M3.3 11l1.3-1.1h4.8l1.3 1.1-1.3 1.1H4.6z',
-  ];
-  const DIGIT_MASKS = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
-
-  const app = {
-    mode: 'classic',      // 'classic' | 'pattern' | 'random' | 'sandbox'
-    size: 3,              // 3 | 4 | 5
-    rule: 'cross',        // 'cross' | 'moore' | 'torus'
-    states: 2,            // 2 | 3
-    theme: 'retro',       // 'retro' | 'neon' | 'cube'
-    showLabels: false,
-    showSolution: false,
-    editMode: false,
-    sound: true,
-    level: 0,             // 0..8 for pattern mode
-    randomLevel: 1,
-    passed: new Set(),    // passed keys "size:rule:states:level"
-    patterns: [],
-    games: {},            // per-mode preserved state
-    tileEls: [],
-    hoverIndex: null,
-    demoTimer: null,
-    demoActive: false,
-    toastText: '',
-  };
-
-  const $ = (id) => document.getElementById(id);
-  const elBoard = $('board');
-  const elConfigTag = $('config-tag');
-  const elGoalBtn = $('goal-btn');
-  const elTargetPreview = $('target-preview');
-  const elGoalLabel = $('goal-label');
-  const elGoalSub = $('goal-sub');
-  const elDigits = $('lcd-digits');
-  const elBack = $('btn-back');
-  const elRestart = $('btn-restart');
-  const elAssist = $('btn-assist');
-  const elAudio = $('btn-audio');
-  const elNote = $('note');
-  const elContextBar = $('context-bar');
-  const elCtxNextRandom = $('ctx-next-random');
-  const elCtxEdit = $('ctx-edit');
-  const elCtxClear = $('ctx-clear');
-  const elCtxFill = $('ctx-fill');
-  const elCtxShare = $('ctx-share');
-  const elCtxPeekOff = $('ctx-peek-off');
-  const elCtxStopDemo = $('ctx-stop-demo');
-  const confettiCanvas = $('confetti-canvas');
-
-  const helpDialog = $('help-dialog');
-  const levelsDialog = $('levels-dialog');
-  const labDialog = $('lab-dialog');
-
-  function makeFreshGame(board) {
-    const n = app.size * app.size;
+  let config = { n: 3, rule: 'cross', p: 2 };
+  let mode = 'classic',
+    level = 0,
+    round = 1,
+    sys,
+    game,
+    tiles = [],
+    hint = -1,
+    hot = -1,
+    peek = false;
+  let timer = null,
+    simulation = null,
+    route = [],
+    at = 0,
+    paused = false;
+  let shareGame = null;
+  const keyOf = (c) => [c.n, c.rule, c.p].join(':');
+  const gameId = () => keyOf(config) + ':' + mode + (mode === 'pattern' ? ':' + level : '');
+  const dayId = () => 'day:' + F.today();
+  const completed = (i) =>
+    record[keyOf(config) + ':pattern:' + i] || oldPassed.has(keyOf(config) + ':' + i);
+  function getPatterns() {
+    const k = keyOf(config);
+    if (!campaigns.has(k)) campaigns.set(k, S.getTargetPatterns(config.n, config.rule, config.p));
+    return campaigns.get(k);
+  }
+  function create(puzzle, id = 'custom') {
+    const { start, target } = puzzle;
+    const orig = operator(puzzle).solve(start, target);
     return {
-      board: board ? board.slice() : new Array(n).fill(0),
-      initialBoard: board ? board.slice() : new Array(n).fill(0),
-      history: [],
-      hint: -1,
+      ...puzzle,
+      id,
+      start: start.slice(),
+      target: target.slice(),
+      board: start.slice(),
+      moves: [],
+      redo: [],
+      assisted: false,
+      orig,
     };
   }
-
-  function passKey(lvl) {
-    return `${app.size}:${app.rule}:${app.states}:${lvl}`;
-  }
-
-  function loadPrefs() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-      if (!raw) return;
-      if (typeof raw.sound === 'boolean') app.sound = raw.sound;
-      if (['retro', 'neon', 'cube'].includes(raw.theme)) app.theme = raw.theme;
-      if (typeof raw.showLabels === 'boolean') app.showLabels = raw.showLabels;
-      if (Array.isArray(raw.passed)) {
-        raw.passed.forEach((k) => {
-          if (typeof k === 'string') app.passed.add(k);
-        });
-      }
-    } catch {}
-  }
-
-  function savePrefs() {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          sound: app.sound,
-          theme: app.theme,
-          showLabels: app.showLabels,
-          passed: Array.from(app.passed),
-        })
-      );
-    } catch {}
-  }
-
-  function randomScrambleClicks() {
-    const base = app.size === 3 ? 2 : app.size === 4 ? 3 : 4;
-    return Math.min(app.size * app.size, base + Math.floor((app.randomLevel - 1) / 2));
-  }
-
-  function rebuildGamesForConfig() {
-    const n = app.size * app.size;
-    app.patterns = Solver.getTargetPatterns(app.size, app.rule, app.states);
-    app.games = {
-      classic: makeFreshGame(new Array(n).fill(0)),
-      pattern: app.patterns.map(() => makeFreshGame(new Array(n).fill(0))),
-      random: makeFreshGame(
-        Solver.generateSolvablePuzzle(app.size, app.rule, app.states, 0, randomScrambleClicks())
-      ),
-      sandbox: makeFreshGame(new Array(n).fill(0)),
+  function puzzleOf(g, current = false) {
+    const { n, rule, p, points, edges, target } = g;
+    return {
+      n,
+      rule,
+      p,
+      points,
+      edges,
+      start: (current ? g.board : g.start).slice(),
+      target: target.slice(),
     };
-    app.level = 0;
-    for (let i = 0; i < 9; i++) {
-      if (!app.passed.has(passKey(i))) {
-        app.level = i;
-        break;
-      }
+  }
+  function store() {
+    if (!game) return;
+    const state = {
+      mode,
+      level,
+      round,
+      config,
+      pack: S.pack(puzzleOf(game)),
+      history: game.moves,
+      assisted: game.assisted,
+      day: game.date,
+    };
+    if (game.moves.length <= 50000) F.save('flip-resume-v2', state);
+  }
+  function regular() {
+    const { n, rule, p } = config,
+      id = gameId();
+    let start = blank(n),
+      target = blank(n).fill(p - 1),
+      meta = {};
+    if (mode === 'pattern') {
+      const t = getPatterns()[level];
+      target = t.target;
+      meta.name = t.name;
+    } else if (mode === 'random') {
+      target = blank(n);
+      start = S.generateSolvablePuzzle(n, rule, p, 0, n - 1 + Math.floor((round - 1) / 2));
+      if (cache.has(id) && equal(start, cache.get(id).start)) start = grid(n, rule, p).apply(start, 0, -1);
+      if (equal(start, target)) start = grid(n, rule, p).apply(start, 1, -1);
+    } else if (mode === 'classic' && !grid(n, rule, p).solve(start, target, true).ok) {
+      // Some ternary grids cannot reach the all-two pattern.
+      target = grid(n, rule, p).playableRepair(start, target).board;
+      meta.adjusted = true;
     }
-    app.editMode = false;
-    app.hoverIndex = null;
+    return create({ ...config, start, target, ...meta }, id);
   }
-
-  function currentGame() {
-    if (app.mode === 'pattern') return app.games.pattern[app.level];
-    return app.games[app.mode];
-  }
-
-  function currentTarget() {
-    const fill = app.states === 3 ? 2 : 1;
-    if (app.mode === 'classic') return fill;
-    if (app.mode === 'pattern') return app.patterns[app.level].target;
-    if (app.mode === 'random') return 0;
-    return fill; // sandbox uses fill as reference for solver diagnostics
-  }
-
-  function isCurrentWon() {
-    if (app.mode === 'sandbox') return false;
-    return Solver.isBoardSolved(currentGame().board, currentTarget());
-  }
-
-  function stopAutoDemo() {
-    if (app.demoTimer) {
-      clearTimeout(app.demoTimer);
-      app.demoTimer = null;
-    }
-    app.demoActive = false;
-  }
-
-  function renderMatrixHTML(arr, size, clickedIdx) {
-    const fill = app.states === 3 ? 2 : 1;
-    const cells = arr
-      .map((v, i) => {
-        if (i === clickedIdx) return '<b class="clicked"></b>';
-        const isOn = Array.isArray(arr) ? v > 0 : false;
-        const cls = isOn ? (v === fill || app.states === 2 ? 'on' : 'on') : '';
-        return `<b class="${cls}"></b>`;
-      })
-      .join('');
-    return `<span class="matrix" style="--m-size:${size}">${cells}</span>`;
-  }
-
-  function pixelFaceSVG(happy) {
-    const rows = happy
-      ? [
-          '0000000000000',
-          '0100000000010',
-          '0010000000100',
-          '0001111111000',
-          '0011111111100',
-          '0110011100110',
-          '0111111111110',
-          '0110111110110',
-          '0011000001100',
-          '0001111111000',
-          '0001000001000',
-          '0011000001100',
-          '0000000000000',
-        ]
-      : [
-          '0000000000000',
-          '0010000000100',
-          '0001000001000',
-          '0011111111100',
-          '0111111111110',
-          '1110011100111',
-          '1110011100111',
-          '1111111111111',
-          '1011111111101',
-          '1010000000101',
-          '0001100011000',
-          '0000000000000',
-          '0000000000000',
-        ];
-    const d = rows
-      .map((r, y) => [...r].map((v, x) => (v === '1' ? `M${x} ${y}h1v1h-1z` : '')).join(''))
-      .join('');
-    return `<svg viewBox="0 0 13 13" shape-rendering="crispEdges" aria-hidden="true"><path d="${d}"/></svg>`;
-  }
-
-  function renderDigits(n) {
-    const str = String(Math.min(999, Math.max(0, n))).padStart(3, '0');
-    elDigits.setAttribute('aria-label', `${n} 步`);
-    elDigits.innerHTML = [...str]
-      .map((ch) => {
-        const mask = DIGIT_MASKS[Number(ch)];
-        const paths = SEGMENT_PATHS.map(
-          (d, i) => `<path d="${d}" class="${(mask >> i) & 1 ? '' : 'off'}"/>`
-        ).join('');
-        return `<svg viewBox="0 0 14 22" aria-hidden="true">${paths}</svg>`;
-      })
-      .join('');
-  }
-
-  function renderBoardDOM() {
-    const n = app.size * app.size;
-    elBoard.style.setProperty('--grid-size', String(app.size));
-    elBoard.dataset.size = String(app.size);
-    elBoard.innerHTML = '';
-    app.tileEls = [];
-
-    for (let i = 0; i < n; i++) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'tile';
-      btn.dataset.index = String(i);
-      btn.dataset.state = '0';
-      btn.setAttribute('role', 'gridcell');
-      btn.innerHTML = '<span class="cap"><span class="cap-num">0</span></span>';
-
-      btn.addEventListener('pointerenter', () => {
-        app.hoverIndex = i;
-        updateHoverPreview();
-      });
-      btn.addEventListener('pointerleave', () => {
-        if (app.hoverIndex === i) {
-          app.hoverIndex = null;
-          updateHoverPreview();
-        }
-      });
-      btn.addEventListener('click', () => handleTileClick(i, false));
-
-      elBoard.appendChild(btn);
-      app.tileEls.push(btn);
-    }
-  }
-
-  function updateHoverPreview() {
-    const active =
-      app.hoverIndex !== null &&
-      !isCurrentWon() &&
-      !(app.mode === 'sandbox' && app.editMode);
-    const affected = active
-      ? new Set(Solver.getAffectedIndices(app.hoverIndex, app.size, app.rule))
-      : null;
-
-    for (let i = 0; i < app.tileEls.length; i++) {
-      const el = app.tileEls[i];
-      if (affected && affected.has(i)) {
-        el.classList.add('preview-hit');
-        el.classList.toggle('preview-center', i === app.hoverIndex);
-      } else {
-        el.classList.remove('preview-hit', 'preview-center');
-      }
-    }
-  }
-
-  function updateAudioIcon() {
-    elAudio.querySelector('use').setAttribute('href', app.sound ? '#ico-sound' : '#ico-mute');
-    elAudio.title = app.sound ? '关闭音效' : '开启音效';
-    elAudio.setAttribute('aria-label', elAudio.title);
-    SFX.setMuted(!app.sound);
-  }
-
-  function updateLabDiagnostics(sol) {
-    const info = Solver.analyzeSystem(app.size, app.rule, app.states);
-    $('math-field').textContent = String(app.states);
-    $('math-order').textContent = `${info.sizeN} × ${info.sizeN}`;
-    $('math-rank').textContent = String(info.rank);
-    $('math-nullity').textContent = String(info.nullity);
-    $('math-optimal').textContent = sol.solvable ? `${sol.totalClicks} 步` : '无解';
-    $('math-desc').textContent = info.invertible
-      ? '满秩可逆：任意目标局面都存在唯一最优解。'
-      : `非满秩（约 1/${info.reachableDenom} 的目标可达）：随机出题保证可解，自由编辑可能出现无解残局。`;
-
-    document.querySelectorAll('[data-size]').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.size) === app.size);
-    });
-    document.querySelectorAll('[data-rule]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.rule === app.rule);
-    });
-    document.querySelectorAll('[data-states]').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.states) === app.states);
-    });
-    document.querySelectorAll('[data-theme-choice]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.themeChoice === app.theme);
-    });
-    $('lab-toggle-labels').textContent = `显示 0/1 数字：${app.showLabels ? '开' : '关'}`;
-    $('lab-toggle-labels').classList.toggle('active', app.showLabels);
-    $('lab-toggle-solution').textContent = `透视最优解：${app.showSolution ? '开' : '关'}`;
-    $('lab-toggle-solution').classList.toggle('active', app.showSolution);
-  }
-
-  function render() {
-    document.documentElement.setAttribute('data-theme', app.theme);
-    const g = currentGame();
-    const target = currentTarget();
-    const win = isCurrentWon();
-    const sol = Solver.solveBoard(g.board, target, app.size, app.rule, app.states);
-    const steps = g.history.length;
-
-    // Header tag
-    const parts = [`${app.size}×${app.size}`];
-    if (app.rule !== 'cross') parts.push(RULE_NAMES[app.rule]);
-    if (app.states === 3) parts.push('三态');
-    elConfigTag.textContent = parts.join('·');
-
-    // Mode tabs
-    document.querySelectorAll('.mode-nav button').forEach((b) => {
-      const sel = b.dataset.mode === app.mode;
-      b.classList.toggle('selected', sel);
-      b.setAttribute('aria-pressed', String(sel));
-    });
-
-    // Board tiles
-    elBoard.classList.toggle('show-labels', app.showLabels);
-    const showBadges = app.showSolution && sol.solvable && !win;
-
-    for (let i = 0; i < app.tileEls.length; i++) {
-      const btn = app.tileEls[i];
-      const val = g.board[i];
-      btn.dataset.state = String(val);
-      btn.classList.toggle('hint', i === g.hint && !win);
-      btn.disabled = win;
-      btn.querySelector('.cap-num').textContent = String(val);
-      btn.setAttribute(
-        'aria-label',
-        `第${Math.floor(i / app.size) + 1}行第${(i % app.size) + 1}列，状态${val}${i === g.hint ? '，建议点击' : ''}`
-      );
-
-      let badge = btn.querySelector('.sol-badge');
-      const needed = showBadges ? sol.clicks[i] : 0;
-      if (needed > 0) {
-        if (!badge) {
-          badge = document.createElement('span');
-          badge.className = 'sol-badge';
-          btn.querySelector('.cap').appendChild(badge);
-        }
-        badge.textContent = `×${needed}`;
-      } else if (badge) {
-        badge.remove();
-      }
-    }
-
-    // LCD Left
-    const isPattern = app.mode === 'pattern';
-    elGoalBtn.disabled = !isPattern;
-    elGoalBtn.classList.toggle('clickable', isPattern);
-    if (isPattern && !win) {
-      elTargetPreview.innerHTML = renderMatrixHTML(target, app.size, -1);
-      elGoalLabel.textContent = `第 ${app.level + 1} 关`;
-      elGoalSub.textContent = `${app.patterns[app.level].name}`;
+  function show(which = mode, idx = level, regen = false) {
+    halt(false);
+    mode = which;
+    level = idx;
+    hint = -1;
+    peek = false;
+    hot = -1;
+    const key = mode === 'daily' ? dayId() : gameId();
+    if (mode === 'custom') {
+      game = shareGame;
     } else {
-      elTargetPreview.innerHTML = pixelFaceSVG(win);
-      if (win) {
-        elGoalLabel.textContent = isPattern ? '过关啦' : '挑战成功';
-        const initSol = Solver.solveBoard(g.initialBoard, target, app.size, app.rule, app.states);
-        elGoalSub.textContent = initSol.solvable ? `最优 ${initSol.totalClicks} 步` : '已完成';
-      } else if (app.mode === 'classic') {
-        elGoalLabel.textContent = app.states === 3 ? '全变 2' : '全部变黑';
-        elGoalSub.textContent = sol.solvable ? `剩最优 ${sol.totalClicks} 步` : '无解';
-      } else if (app.mode === 'random') {
-        elGoalLabel.textContent = `随机 #${app.randomLevel}`;
-        elGoalSub.textContent = sol.solvable ? `全归零 · ${sol.totalClicks} 步` : '无解';
-      } else {
-        elGoalLabel.textContent = app.editMode ? '单格编辑' : '自由沙盒';
-        elGoalSub.textContent = sol.solvable ? `距全满 ${sol.totalClicks} 步` : '无解局面';
+      if (!cache.has(key) || regen) {
+        let g;
+        if (mode === 'daily') g = create({ ...S.daily(F.today()), date: F.today() }, key);
+        else g = regular();
+        cache.set(key, g);
       }
+      game = cache.get(key);
     }
-
-    renderDigits(steps);
-    elBack.disabled = steps === 0 || app.demoActive;
-
-    // Context action button (orange button)
-    let icon = 'ico-bulb';
-    let label = '提示';
-    if (app.mode === 'sandbox') {
-      icon = 'ico-grid';
-      label = app.showLabels ? '色块' : '数字';
-    } else if (win) {
-      icon = 'ico-next';
-      label = app.mode === 'classic' ? '玩图案' : app.mode === 'random' ? '下一关' : app.level < 8 ? '下一关' : '选关';
-    }
-    elAssist.querySelector('use').setAttribute('href', `#${icon}`);
-    elAssist.querySelector('span').textContent = label;
-
-    // Bottom status note
-    if (app.toastText) {
-      elNote.textContent = app.toastText;
-    } else if (app.demoActive) {
-      elNote.textContent = 'AI 正在按最优解逐步演示…';
-    } else if (win) {
-      const initSol = Solver.solveBoard(g.initialBoard, target, app.size, app.rule, app.states);
-      const best = initSol.solvable ? initSol.totalClicks : steps;
-      elNote.textContent = `${steps} 步完成！` + (steps === best ? '已经是最少步数了 🎉' : `最少只需 ${best} 步，可重来再挑战`);
-    } else if (g.hint >= 0) {
-      elNote.textContent = `试试第 ${Math.floor(g.hint / app.size) + 1} 行、第 ${(g.hint % app.size) + 1} 列的橙框格`;
-    } else if (app.mode === 'classic') {
-      elNote.textContent = '点击一格，同时翻转它和邻边格 · 点右上角 ⚙ 进实验室';
-    } else if (app.mode === 'pattern') {
-      elNote.textContent = '拼出 LCD 屏里的目标图案 · 点击图案可选择 9 关';
-    } else if (app.mode === 'random') {
-      elNote.textContent = '100% 可解随机残局 · 把所有格子都归零';
-    } else {
-      elNote.textContent = app.editMode ? '单格编辑中：点击仅改变当前格' : '自由探索模式，可用下方工具摆残局或分享';
-    }
-
-    // Conditional context bar below note
-    const showRand = app.mode === 'random';
-    const showSand = app.mode === 'sandbox';
-    const showPeekOff = app.showSolution;
-    const showStopDemo = app.demoActive;
-
-    elCtxNextRandom.classList.toggle('hidden', !showRand);
-    elCtxEdit.classList.toggle('hidden', !showSand);
-    elCtxClear.classList.toggle('hidden', !showSand);
-    elCtxFill.classList.toggle('hidden', !showSand);
-    elCtxShare.classList.toggle('hidden', !showSand);
-    elCtxPeekOff.classList.toggle('hidden', !showPeekOff);
-    elCtxStopDemo.classList.toggle('hidden', !showStopDemo);
-    elCtxEdit.classList.toggle('active', app.editMode);
-    elCtxEdit.textContent = `单格编辑：${app.editMode ? '开' : '关'}`;
-    elCtxFill.textContent = `全填 (${app.states === 3 ? 2 : 1})`;
-
-    const anyCtx = showRand || showSand || showPeekOff || showStopDemo;
-    elContextBar.classList.toggle('hidden', !anyCtx);
-
-    updateHoverPreview();
-    updateLabDiagnostics(sol);
+    sys = operator(game);
+    mount();
+    draw();
+    store();
   }
-
-  let toastTimer = null;
-  function flashNote(msg, ms) {
-    app.toastText = msg;
-    render();
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      app.toastText = '';
-      render();
-    }, ms || 2200);
-  }
-
-  function animateRipple(affectedIndices, sourceIdx) {
-    if (reducedMotion.matches) return;
-    affectedIndices.forEach((idx) => {
-      const cap = app.tileEls[idx]?.firstElementChild;
-      if (!cap) return;
-      cap.getAnimations().forEach((a) => a.cancel());
-      cap.animate(
-        [
-          { transform: 'translateY(0.16em) rotateX(-64deg) scale(0.94)' },
-          { transform: 'translateY(-0.05em) rotateX(6deg)', offset: 0.7 },
-          { transform: 'none' },
-        ],
-        {
-          duration: 215,
-          delay: sourceIdx < 0 || sourceIdx === idx ? 0 : 36,
-          easing: 'ease-out',
-          fill: 'backwards',
-        }
-      );
-    });
-  }
-
-  function launchConfetti() {
-    if (reducedMotion.matches) return;
-    const ctx = confettiCanvas.getContext('2d');
-    if (!ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    confettiCanvas.width = w * dpr;
-    confettiCanvas.height = h * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const colors = ['#f65b26', '#ffe576', '#38bdf8', '#34d399', '#ffffff', '#a855f7'];
-    const particles = Array.from({ length: 54 }, () => ({
-      x: w * 0.5 + (Math.random() - 0.5) * 140,
-      y: h * 0.42,
-      vx: (Math.random() - 0.5) * 10,
-      vy: -6 - Math.random() * 7.5,
-      size: 6 + Math.random() * 5,
-      color: colors[Math.floor(Math.random() * colors.length)],
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 0.25,
-      life: 1,
-    }));
-
-    function frame() {
-      ctx.clearRect(0, 0, w, h);
-      let alive = 0;
-      for (const p of particles) {
-        if (p.life <= 0) continue;
-        alive++;
-        p.vy += 0.26;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.rot += p.vrot;
-        p.life -= 0.015;
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, p.life);
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
-        ctx.restore();
-      }
-      if (alive > 0) requestAnimationFrame(frame);
-      else ctx.clearRect(0, 0, w, h);
-    }
-    requestAnimationFrame(frame);
-  }
-
-  function handleTileClick(idx, fromDemo) {
-    if (!fromDemo && app.demoActive) {
-      stopAutoDemo();
-    }
-    if (isCurrentWon()) return;
-
-    const g = currentGame();
-    g.history.push({ board: g.board.slice(), hint: g.hint });
-    g.hint = -1;
-
-    if (app.mode === 'sandbox' && app.editMode) {
-      g.board[idx] = Solver.mod(g.board[idx] + 1, app.states);
-      SFX.playEdit();
-      render();
-      animateRipple([idx], idx);
+  function activate(which) {
+    if (which === 'pattern' && mode === 'pattern') {
+      levels();
       return;
     }
-
-    const affected = Solver.getAffectedIndices(idx, app.size, app.rule);
-    g.board = Solver.applyClick(g.board, idx, app.size, app.rule, app.states);
-
-    const wonNow = isCurrentWon();
-    if (wonNow && app.mode === 'pattern') {
-      app.passed.add(passKey(app.level));
-      savePrefs();
+    if (which === 'random') round = cache.get(keyOf(config) + ':random')?.round || 1;
+    show(which);
+    fx.playSwitch();
+  }
+  function openPuzzle(puzzle) {
+    const safe = S.unpack(S.pack(puzzle));
+    if (!safe) {
+      toast('无法载入这道题');
+      return;
     }
-
-    render();
-    animateRipple(affected, idx);
-
-    if (wonNow) {
-      stopAutoDemo();
-      SFX.playWin();
-      launchConfetti();
+    close();
+    F.go('play');
+    if (puzzle.legacy) {
+      // v1 shared a free-play board, including boards that are already full.
+      config = { n: safe.n, rule: safe.rule, p: safe.p };
+      const id = keyOf(config) + ':free';
+      cache.set(id, create(safe, id));
+      show('free');
     } else {
-      SFX.playFlip(g.board[idx] > 0);
+      shareGame = create(safe);
+      show('custom');
     }
   }
-
-  function startAutoDemo() {
-    if (app.mode === 'sandbox' && app.editMode) {
-      app.editMode = false;
+  function start() {
+    const hash = location.hash;
+    const shared = S.unpack(hash);
+    restore();
+    if (shared) {
+      openPuzzle(shared);
+      toast(shared.legacy ? '已在自由模式打开旧版棋盘' : '已打开分享题目');
+    } else if (/^#(flip|state|p)=/.test(hash)) {
+      toast('分享码格式有误，已保留原进度');
     }
-    const g = currentGame();
-    if (isCurrentWon()) {
-      flashNote('当前已经通关啦，点重来后再试演示吧', 2200);
-      return;
-    }
-    const sol = Solver.solveBoard(g.board, currentTarget(), app.size, app.rule, app.states);
-    if (!sol.solvable) {
-      SFX.playError();
-      flashNote('当前局面无解，无法自动演示', 2400);
-      return;
-    }
-
-    const queue = [];
-    sol.clicks.forEach((cnt, idx) => {
-      for (let k = 0; k < cnt; k++) queue.push(idx);
-    });
-    if (queue.length === 0) return;
-
-    stopAutoDemo();
-    app.demoActive = true;
-    labDialog.close();
-    render();
-
-    function step() {
-      if (!app.demoActive || queue.length === 0 || isCurrentWon()) {
-        stopAutoDemo();
-        render();
+  }
+  function restore() {
+    const data = F.load('flip-resume-v2', null);
+    try {
+      const s = data && S.unpack(data.pack);
+      const c = data?.config;
+      if (
+        s &&
+        Number.isInteger(c.n) &&
+        c.n >= 3 &&
+        c.n <= 12 &&
+        S.rules.includes(c.rule) &&
+        [2, 3].includes(c.p) &&
+        Number.isInteger(data.level) &&
+        data.level >= 0 &&
+        data.level < 9 &&
+        Object.hasOwn(modeNames, data.mode) &&
+        Array.isArray(data.history) &&
+        data.history.length <= 50000 &&
+        data.history.every((i) => Number.isInteger(i) && i >= 0 && i < s.start.length)
+      ) {
+        config = { n: c.n, rule: c.rule, p: c.p };
+        level = data.level;
+        round = Number.isInteger(data.round) && data.round > 0 ? data.round : 1;
+        if (data.mode === 'custom') shareGame = create(s);
+        if (['random', 'free'].includes(data.mode) && keyOf(s) === keyOf(config)) {
+          const id = keyOf(config) + ':' + data.mode;
+          cache.set(id, create({ ...s, round }, id));
+        }
+        show(data.mode);
+        if (
+          (mode !== 'daily' || game.date === data.day) &&
+          equal(game.start, s.start) &&
+          equal(game.target, s.target)
+        ) {
+          game.assisted = !!data.assisted;
+          for (const i of data.history) {
+            game.board = sys.apply(game.board, i);
+            game.moves.push(i);
+          }
+          draw();
+          store();
+        }
         return;
       }
-      const nextIdx = queue.shift();
-      handleTileClick(nextIdx, true);
-      if (queue.length > 0 && app.demoActive && !isCurrentWon()) {
-        app.demoTimer = setTimeout(step, 380);
-      } else {
-        stopAutoDemo();
-        render();
-      }
-    }
-    app.demoTimer = setTimeout(step, 260);
-  }
-
-  function switchMode(nextMode, nextLevel) {
-    stopAutoDemo();
-    const prevBoard = currentGame().board.slice();
-    app.mode = nextMode;
-    if (typeof nextLevel === 'number') app.level = nextLevel;
-    render();
-    const diff = currentGame()
-      .board.map((v, i) => (v !== prevBoard[i] ? i : -1))
-      .filter((i) => i >= 0);
-    if (diff.length) animateRipple(diff, -1);
-    SFX.playSwitch();
-  }
-
-  function openLevelsDialog() {
-    const passedCount = app.patterns.filter((_, i) => app.passed.has(passKey(i))).length;
-    $('levels-title').textContent = `选择图案关卡 · ${passedCount}/9`;
-    const grid = $('levels-grid');
-    grid.replaceChildren();
-
-    app.patterns.forEach((p, i) => {
-      const done = app.passed.has(passKey(i));
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `${done ? 'passed' : ''} ${app.level === i ? 'current' : ''}`;
-      btn.innerHTML = `${renderMatrixHTML(p.target, app.size, -1)}<small>${done ? '✓ ' : ''}${i + 1}. ${p.name}</small>`;
-      btn.onclick = () => {
-        levelsDialog.close();
-        switchMode('pattern', i);
-      };
-      grid.appendChild(btn);
-    });
-    levelsDialog.showModal();
-  }
-
-  function populateHelpExamples() {
-    const n = app.size * app.size;
-    const corner = 0;
-    const edge = Math.floor(app.size / 2);
-    const center = Math.floor(n / 2);
-    const samples = [
-      { idx: corner, label: '角落' },
-      { idx: edge, label: '边上' },
-      { idx: center, label: '中心' },
-    ];
-    $('help-examples').innerHTML = samples
-      .map(({ idx, label }) => {
-        const arr = new Array(n).fill(0);
-        const aff = Solver.getAffectedIndices(idx, app.size, app.rule);
-        aff.forEach((k) => {
-          arr[k] = 1;
-        });
-        return `<div>${renderMatrixHTML(arr, app.size, idx)}<small>${label} · ${aff.length} 格</small></div>`;
-      })
-      .join('');
-  }
-
-  function encodeShareHash() {
-    const payload = {
-      s: app.size,
-      r: app.rule,
-      k: app.states,
-      b: currentGame().board.join(''),
-    };
-    return '#state=' + btoa(JSON.stringify(payload));
-  }
-
-  function tryLoadFromHash() {
-    const hash = window.location.hash || '';
-    if (!hash.startsWith('#state=')) return false;
-    try {
-      const raw = JSON.parse(atob(hash.slice('#state='.length)));
-      if (![3, 4, 5].includes(raw.s)) return false;
-      if (!['cross', 'moore', 'torus'].includes(raw.r)) return false;
-      if (![2, 3].includes(raw.k)) return false;
-      if (typeof raw.b !== 'string' || raw.b.length !== raw.s * raw.s) return false;
-
-      app.size = raw.s;
-      app.rule = raw.r;
-      app.states = raw.k;
-      rebuildGamesForConfig();
-      const loaded = raw.b.split('').map((ch) => Solver.mod(Number(ch) || 0, raw.k));
-      app.games.sandbox = makeFreshGame(loaded);
-      app.mode = 'sandbox';
-      renderBoardDOM();
-      populateHelpExamples();
-      render();
-      flashNote('已加载分享局面！', 2400);
-      return true;
     } catch {
-      return false;
+      config = { n: 3, rule: 'cross', p: 2 };
+      round = 1;
+      level = 0;
+    }
+    level = Math.max(
+      0,
+      range(9).findIndex((i) => !completed(i)),
+    );
+    show('classic');
+  }
+  function mount() {
+    const n = game.n,
+      b = $('board');
+    b.classList.toggle('asGraph', !n);
+    b.setAttribute('aria-label', n ? n + ' 行 ' + n + ' 列棋盘' : '星链棋盘');
+    if (n) {
+      const u = 3 / n;
+      Object.entries({
+        n,
+        gap: 0.53 * u + 'em',
+        depth: 0.29 * u + 'em',
+        radius: 0.78 * u + 'em',
+        num: Math.max(0.87, 2 * u) + 'em',
+        badge: Math.max(0.64, 1.75 * u) + 'em',
+      }).forEach(([k, v]) => b.style.setProperty('--' + k, v));
+      b.innerHTML = range(sys.m)
+        .map(() => '<button class="tile"><span class="key"><i></i><b hidden></b></span></button>')
+        .join('');
+      tiles = all('.tile', b);
+    } else {
+      b.innerHTML = diagram(game, game.board, true);
+      tiles = all('.node', b);
+    }
+    tiles.forEach((tile, i) => {
+      tile.onclick = () => press(i);
+      tile.onpointerenter = (e) => {
+        if (e.pointerType !== 'touch') hover(i);
+      };
+      tile.onpointerleave = () => hover(-1);
+      tile.onfocus = () => {
+        if (tile.matches(':focus-visible')) hover(i);
+      };
+      tile.onblur = () => hover(-1);
+    });
+    $('config').querySelector('span').textContent = n ? n + '×' + n : '星链';
+  }
+  function hover(i) {
+    hot = i;
+    if (won() || simulation) hot = -1;
+    const indices = sys.cols[hot] || [];
+    tiles.forEach((tile, j) => {
+      tile.classList.toggle('near', indices.includes(j));
+      tile.classList.toggle('origin', hot === j);
+    });
+    if (!game.n) $('board').querySelector('svg').innerHTML = F.graph.lines(game, hot);
+  }
+  function won() {
+    return mode !== 'free' && equal(game.board, game.target);
+  }
+  function solution() {
+    return sys.solve(game.board, game.target);
+  }
+  function stepName(i) {
+    return F.locationOf(i, game.n);
+  }
+  function motion(indices, src = -1) {
+    if (F.reduced()) return;
+    for (const i of indices) {
+      const el = tiles[i].firstElementChild;
+      el.getAnimations().forEach((a) => a.cancel());
+      const frames = game.n
+        ? [
+            { transform: 'rotateX(-64deg) scale(.92)', filter: 'brightness(.8)' },
+            { transform: 'rotateX(7deg)', offset: 0.68 },
+            { transform: 'rotateX(0)' },
+          ]
+        : [
+            { transform: 'scale(.62)' },
+            { transform: 'scale(1.22)', offset: 0.62 },
+            { transform: 'scale(1)' },
+          ];
+      el.animate(frames, {
+        duration: 220,
+        delay: i === src || src < 0 ? 0 : 42,
+        easing: 'ease-out',
+        fill: 'backwards',
+      });
     }
   }
-
-  function changeConfig(patch) {
-    stopAutoDemo();
-    Object.assign(app, patch);
-    rebuildGamesForConfig();
-    renderBoardDOM();
-    populateHelpExamples();
-    render();
-    SFX.playSwitch();
-  }
-
-  function bindEvents() {
-    // Mode tabs
-    document.querySelectorAll('.mode-nav button').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (btn.dataset.mode === app.mode) return;
-        switchMode(btn.dataset.mode);
-      });
-    });
-
-    // Primary buttons
-    elBack.addEventListener('click', () => {
-      stopAutoDemo();
-      const g = currentGame();
-      if (!g.history.length) return;
-      const old = g.board.slice();
-      const prev = g.history.pop();
-      g.board = prev.board;
-      g.hint = -1;
-      render();
-      const diff = g.board.map((v, i) => (v !== old[i] ? i : -1)).filter((i) => i >= 0);
-      animateRipple(diff, -1);
-      SFX.playUndo();
-    });
-
-    elRestart.addEventListener('click', () => {
-      stopAutoDemo();
-      const g = currentGame();
-      const old = g.board.slice();
-      g.board = g.initialBoard.slice();
-      g.history = [];
-      g.hint = -1;
-      render();
-      const diff = g.board.map((v, i) => (v !== old[i] ? i : -1)).filter((i) => i >= 0);
-      animateRipple(diff, -1);
-      SFX.playSwitch();
-    });
-
-    elAssist.addEventListener('click', () => {
-      stopAutoDemo();
-      if (app.mode === 'sandbox') {
-        app.showLabels = !app.showLabels;
-        savePrefs();
-        render();
-        SFX.playSwitch();
-        return;
-      }
-
-      if (isCurrentWon()) {
-        if (app.mode === 'classic') switchMode('pattern');
-        else if (app.mode === 'random') {
-          app.randomLevel++;
-          app.games.random = makeFreshGame(
-            Solver.generateSolvablePuzzle(app.size, app.rule, app.states, 0, randomScrambleClicks())
-          );
-          render();
-          SFX.playSwitch();
-        } else if (app.level < 8) switchMode('pattern', app.level + 1);
-        else openLevelsDialog();
-        return;
-      }
-
-      const g = currentGame();
-      const sol = Solver.solveBoard(g.board, currentTarget(), app.size, app.rule, app.states);
-      if (!sol.solvable) {
-        SFX.playError();
-        flashNote('当前局面无解，可点击重来', 2200);
-        return;
-      }
-      g.hint = sol.clicks.findIndex((c) => c > 0);
-      SFX.playHint();
-      render();
-    });
-
-    // Top round buttons
-    elAudio.addEventListener('click', () => {
-      app.sound = !app.sound;
-      savePrefs();
-      updateAudioIcon();
-      SFX.playSwitch();
-    });
-    $('btn-help').addEventListener('click', () => {
-      populateHelpExamples();
-      helpDialog.showModal();
-    });
-    $('btn-lab').addEventListener('click', () => {
-      render();
-      labDialog.showModal();
-    });
-    elGoalBtn.addEventListener('click', () => {
-      if (app.mode === 'pattern') openLevelsDialog();
-    });
-
-    // Close dialog helpers
-    document.querySelectorAll('[data-close]').forEach((btn) => {
-      btn.addEventListener('click', () => $(btn.dataset.close).close());
-    });
-    [helpDialog, levelsDialog, labDialog].forEach((dlg) => {
-      dlg.addEventListener('click', (e) => {
-        const r = dlg.getBoundingClientRect();
-        if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) {
-          dlg.close();
-        }
-      });
-    });
-
-    // Lab controls
-    document.querySelectorAll('[data-size]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const v = Number(b.dataset.size);
-        if (v !== app.size) changeConfig({ size: v });
-      });
-    });
-    document.querySelectorAll('[data-rule]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const v = b.dataset.rule;
-        if (v !== app.rule) changeConfig({ rule: v });
-      });
-    });
-    document.querySelectorAll('[data-states]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const v = Number(b.dataset.states);
-        if (v !== app.states) changeConfig({ states: v });
-      });
-    });
-    document.querySelectorAll('[data-theme-choice]').forEach((b) => {
-      b.addEventListener('click', () => {
-        app.theme = b.dataset.themeChoice;
-        savePrefs();
-        render();
-        SFX.playSwitch();
-      });
-    });
-    $('lab-toggle-labels').addEventListener('click', () => {
-      app.showLabels = !app.showLabels;
-      savePrefs();
-      render();
-      SFX.playSwitch();
-    });
-    $('lab-toggle-solution').addEventListener('click', () => {
-      app.showSolution = !app.showSolution;
-      render();
-      SFX.playSwitch();
-    });
-    $('lab-auto-solve').addEventListener('click', startAutoDemo);
-
-    // Context bar actions
-    elCtxNextRandom.addEventListener('click', () => {
-      stopAutoDemo();
-      app.randomLevel++;
-      app.games.random = makeFreshGame(
-        Solver.generateSolvablePuzzle(app.size, app.rule, app.states, 0, randomScrambleClicks())
-      );
-      render();
-      SFX.playSwitch();
-    });
-    elCtxEdit.addEventListener('click', () => {
-      app.editMode = !app.editMode;
-      render();
-      SFX.playSwitch();
-    });
-    elCtxClear.addEventListener('click', () => {
-      const g = app.games.sandbox;
-      g.board = new Array(app.size * app.size).fill(0);
-      g.initialBoard = g.board.slice();
-      g.history = [];
-      render();
-    });
-    elCtxFill.addEventListener('click', () => {
-      const g = app.games.sandbox;
-      const fill = app.states === 3 ? 2 : 1;
-      g.board = new Array(app.size * app.size).fill(fill);
-      g.initialBoard = g.board.slice();
-      g.history = [];
-      render();
-    });
-    elCtxShare.addEventListener('click', () => {
-      const hash = encodeShareHash();
-      history.replaceState(null, '', hash);
-      const url = window.location.href;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard
-          .writeText(url)
-          .then(() => flashNote('分享链接已复制！', 2200))
-          .catch(() => flashNote('已生成地址栏分享链接', 2200));
+  function paint(board, sol) {
+    tiles.forEach((tile, i) => {
+      const v = board[i];
+      tile.dataset.v = v;
+      tile.setAttribute('aria-label', stepName(i) + '，状态 ' + v + (i === hint ? '，提示格' : ''));
+      tile.classList.toggle('hinted', i === hint);
+      tile.disabled = !!simulation || won();
+      if (game.n) {
+        tile.querySelector('i').textContent = prefs.labels ? v : '';
+        const badge = tile.querySelector('b'),
+          cnt = sol?.clicks?.[i];
+        badge.hidden = !peek || !cnt || !!simulation || won();
+        badge.textContent = cnt || '';
       } else {
-        flashNote('已生成地址栏分享链接', 2200);
+        const cnt = sol?.clicks?.[i] || 0;
+        tile.firstElementChild.textContent = peek && cnt && !simulation ? '×' + cnt : prefs.labels ? v : '';
+        tile.classList.toggle('marked', !!(peek && cnt && !simulation));
       }
     });
-    elCtxPeekOff.addEventListener('click', () => {
-      app.showSolution = false;
-      render();
+    hover(hot);
+  }
+  function renderDisplay(done, sol) {
+    const { n, p, rule } = game,
+      custom = mode === 'custom';
+    const miniGoal = mode === 'pattern' || custom || game.adjusted;
+    const name = simulation
+      ? '解法回放'
+      : done
+        ? '挑战成功'
+        : mode === 'free'
+          ? '自由翻转'
+          : mode === 'pattern'
+            ? '第 ' + (level + 1) + ' 关'
+            : mode === 'daily'
+              ? '每日挑战'
+              : mode === 'random'
+                ? '全部归零'
+                : miniGoal
+                  ? '拼出图案'
+                  : p === 3
+                    ? '全变为 2'
+                    : { retro: '全部变黑', neon: '全部点亮', cube: '全部变蓝' }[prefs.theme];
+    const alt = rule !== 'cross' || p > 2;
+    const line = simulation
+      ? at + ' / ' + route.length + ' 步'
+      : done
+        ? game.moves.length === game.orig.steps && game.orig.exact
+          ? '最少步数达成'
+          : describe(game.orig)
+        : mode === 'pattern'
+          ? game.name + ' ▾'
+          : mode === 'random'
+            ? '第 ' + round + ' 题 · ' + describe(game.orig)
+            : mode === 'daily'
+              ? '全部归零 · ' + p + ' 态'
+              : mode === 'free'
+                ? F.names[rule] + ' · ' + p + ' 态'
+                : custom
+                  ? describe(game.orig)
+                  : alt
+                    ? F.names[rule] + ' · ' + p + ' 态'
+                    : describe(game.orig);
+    $('goalName').textContent = name;
+    $('goalNote').textContent = line;
+    $('preview').innerHTML =
+      done && !simulation
+        ? bot('win')
+        : miniGoal
+          ? n
+            ? mini(game.target, n)
+            : diagram(game, game.target)
+          : bot(sol.ok ? 'normal' : 'odd');
+    title('goal', mode === 'pattern' ? '选择图案关卡' : miniGoal ? '查看目标图案' : '目标与解法');
+    digits(game.moves.length + (simulation ? at : 0));
+    if (miniGoal && !done)
+      $('goal').setAttribute('aria-label', $('goal').title + '，目标 ' + game.target.join(' '));
+  }
+  function setFree(v) {
+    game = create({ ...puzzleOf(game), start: zeros(sys.m).fill(v) }, gameId());
+    cache.set(gameId(), game);
+    hint = -1;
+    peek = false;
+    draw();
+    store();
+  }
+  function actions(done, sol) {
+    $('undo').disabled = !!simulation || !game.moves.length;
+    $('reset').disabled = !!simulation;
+    const action = simulation
+      ? ['stop', '退出']
+      : done
+        ? mode === 'classic'
+          ? ['next', '闯关']
+          : mode === 'pattern' && level < 8
+            ? ['next', '下一关']
+            : mode === 'pattern'
+              ? ['grid', '选关']
+              : mode === 'random'
+                ? ['next', '下一题']
+                : ['reset', '再玩']
+        : !sol.ok
+          ? ['lab', '原因']
+          : mode === 'free'
+            ? ['pen', '编辑']
+            : ['bulb', '提示'];
+    F.set('hint', action[1], action[0]);
+    $('solve').innerHTML = icon(simulation ? 'stop' : 'play');
+    title('solve', simulation ? '退出回放' : '解法与逐步演示');
+    all('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+    $('daily').classList.toggle('done', !!record[dayId()]);
+    const extras = [];
+    function extra(label, fn, active = false) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.onclick = fn;
+      if (active) b.className = 'on';
+      extras.push(b);
+    }
+    let tip =
+      game.rule === 'graph'
+        ? '点一个节点，同时翻转它和连线指向的邻点'
+        : {
+            cross: '点击一格，同时翻转它和上下左右的邻格',
+            torus: '边界相连，最左边与最右边也是邻居',
+            moore: '点击一格，同时翻转周围八个方向的邻格',
+          }[game.rule];
+    if (simulation) {
+      extra(at === route.length ? '播完了' : paused ? '继续' : '暂停', () => {
+        if (at === route.length) halt();
+        else togglePause();
+      });
+      extra('单步', single);
+      extra('回到棋盘', () => halt(), true);
+    } else if (done) {
+      tip =
+        game.moves.length +
+        ' 步完成' +
+        (game.assisted
+          ? ' · 借助提示或解法'
+          : game.orig.exact && game.moves.length === game.orig.steps
+            ? ' · 一步也没浪费！'
+            : ' · ' + describe(game.orig));
+      if (mode === 'daily') tip += ' · ' + game.date;
+      if (
+        game.rule === 'cross' &&
+        game.p === 2 &&
+        [3, 4].includes(game.n) &&
+        game.moves.length &&
+        game.moves.length <= 1500
+      ) {
+        extra(
+          (game.assisted ? '辅助完成' : '独立完成') + ' · ' + game.moves.length + ' 步　查看我的星轨 ↗',
+          () => {
+            F.go('atlas', {
+              trail: { ...puzzleOf(game), moves: game.moves.slice(), assisted: game.assisted },
+            });
+          },
+          true,
+        );
+      } else if (mode === 'custom') extra('编辑这道题', () => F.edit(puzzleOf(game)));
+    } else if (!sol.ok) {
+      tip = '这个目标不可达，点「原因」查看证明';
+    } else if (peek) {
+      extra(
+        '收起解法 · ' + describe(sol),
+        () => {
+          peek = false;
+          draw();
+        },
+        true,
+      );
+    } else if (hint !== -1) {
+      tip = '试试' + stepName(hint) + (game.p === 3 ? '，点 ' + sol.clicks[hint] + ' 次' : '');
+    } else if (mode === 'random') {
+      extra('换一题', () => nextRandom());
+    } else if (mode === 'pattern') {
+      extra('选关 · ' + (level + 1) + ' / 9', levels);
+      extra('查看目标', goalDialog);
+    } else if (mode === 'free') {
+      extra('单格编辑', () => F.edit(puzzleOf(game, true), 'start'));
+      extra('清空', () => {
+        setFree(0);
+      });
+      extra('填满', () => {
+        setFree(game.p - 1);
+      });
+    } else if (mode === 'custom') {
+      extra('查看目标', goalDialog);
+      extra('编辑题目', () => F.edit(puzzleOf(game)));
+    } else if (mode === 'daily') {
+      tip = game.date + ' · ' + F.names[game.rule] + ' · ' + game.p + ' 态，全部归零';
+    } else if (game.adjusted) tip = '全 2 不可达，改为拼出左上角的图案';
+    else if (game.p === 3) tip = '每次点击按 0 → 1 → 2 → 0 循环，目标全 2';
+    $('caption').textContent = tip;
+    $('caption').hidden = !!extras.length;
+    $('extra').replaceChildren(...extras);
+  }
+  function draw() {
+    const sol = solution(),
+      done = won() && !simulation;
+    paint(simulation || game.board, sol);
+    renderDisplay(done, sol);
+    actions(done, sol);
+  }
+  function noteWin() {
+    if (mode !== 'custom' && mode !== 'free') {
+      const past = record[game.id] || {};
+      const next = { any: Math.min(past.any || Infinity, game.moves.length) };
+      if (!game.assisted) next.solo = Math.min(past.solo || Infinity, game.moves.length);
+      else if (past.solo) next.solo = past.solo;
+      record[game.id] = next;
+      F.save('flip-scores-v2', record);
+    }
+    fx.playWin();
+    F.world.celebrate();
+  }
+  function press(i, redo = false) {
+    if (won() || simulation || !sys.cols[i]) return;
+    game.board = sys.apply(game.board, i);
+    game.moves.push(i);
+    if (!redo) game.redo = [];
+    hint = -1;
+    if (won()) {
+      peek = false;
+      noteWin();
+    } else fx.playFlip(game.board[i] > 0);
+    draw();
+    motion(sys.cols[i], i);
+    store();
+  }
+  function undo() {
+    if (!game.moves.length || simulation) return;
+    const i = game.moves.pop();
+    game.redo.push(i);
+    game.board = sys.apply(game.board, i, -1);
+    hint = -1;
+    fx.playUndo();
+    draw();
+    motion(sys.cols[i], i);
+    store();
+  }
+  function redo() {
+    if (!simulation && !won() && game.redo.length) press(game.redo.pop(), true);
+  }
+  function reset() {
+    halt(false);
+    hint = -1;
+    peek = false;
+    const diff = range(sys.m).filter((i) => game.start[i] !== game.board[i]);
+    game.board = game.start.slice();
+    game.moves = [];
+    game.redo = [];
+    game.assisted = false;
+    draw();
+    motion(diff);
+    fx.playSwitch();
+    store();
+  }
+  function nextRandom() {
+    round++;
+    show('random', level, true);
+    game.round = round;
+    fx.playSwitch();
+  }
+  function assist() {
+    if (simulation) {
+      halt();
+      return;
+    }
+    if (won()) {
+      if (mode === 'classic')
+        show(
+          'pattern',
+          Math.max(
+            0,
+            range(9).findIndex((i) => !completed(i)),
+          ),
+        );
+      else if (mode === 'pattern' && level < 8) show('pattern', level + 1);
+      else if (mode === 'pattern') levels();
+      else if (mode === 'random') nextRandom();
+      else reset();
+      return;
+    }
+    const sol = solution();
+    if (!sol.ok) {
+      F.proof(puzzleOf(game, true));
+      return;
+    }
+    if (mode === 'free') {
+      F.edit(puzzleOf(game, true), 'start');
+      return;
+    }
+    const options = range(sys.m).filter((i) => sol.clicks[i]);
+    hint = options[(options.indexOf(hint) + 1) % options.length];
+    peek = false;
+    game.assisted = true;
+    store();
+    draw();
+    fx.playHint();
+  }
+  function levels() {
+    const list = getPatterns(),
+      count = list.filter((_, i) => completed(i)).length;
+    dialog(
+      '图案关卡 · ' + count + ' / ' + list.length,
+      '<div class="levels">' +
+        list
+          .map((t, i) => {
+            const pass = completed(i);
+            return (
+              '<button data-level="' +
+              i +
+              '" class="' +
+              (pass ? 'passed ' : '') +
+              (level === i ? 'picked' : '') +
+              '">' +
+              mini(t.target, config.n) +
+              '<b>' +
+              t.name +
+              '</b><small>' +
+              (pass
+                ? pass.solo
+                  ? '独立 ' + pass.solo + ' 步'
+                  : '✓ 已通过'
+                : t.optimal === null
+                  ? '第 ' + (i + 1) + ' 关'
+                  : '最少 ' + t.optimal + ' 步') +
+              '</small></button>'
+            );
+          })
+          .join('') +
+        '</div><p>从全 0 拼出目标。点击掌机屏幕左侧的缩略图，可以随时选关。</p>',
+    );
+    bind('[data-level]', (b) => {
+      close();
+      show('pattern', Number(b.dataset.level));
     });
-    elCtxStopDemo.addEventListener('click', () => {
-      stopAutoDemo();
-      render();
-    });
-
-    // Keyboard shortcuts
-    document.addEventListener('keydown', (e) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (helpDialog.open || levelsDialog.open || labDialog.open) return;
-
-      const key = e.key.toLowerCase();
-      if (app.size === 3 && /^[1-9]$/.test(key)) {
-        const idx = Number(key) - 1;
-        app.tileEls[idx]?.focus();
-        handleTileClick(idx, false);
-        return;
-      }
-      if (key === 'z') {
-        elBack.click();
-        return;
-      }
-      if (key === 'r') {
-        elRestart.click();
-        return;
-      }
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
-        e.preventDefault();
-        const active = document.activeElement;
-        let idx = active && active.classList.contains('tile') ? Number(active.dataset.index) : 0;
-        let r = Math.floor(idx / app.size);
-        let c = idx % app.size;
-        if (key === 'arrowup') r = (r - 1 + app.size) % app.size;
-        if (key === 'arrowdown') r = (r + 1) % app.size;
-        if (key === 'arrowleft') c = (c - 1 + app.size) % app.size;
-        if (key === 'arrowright') c = (c + 1) % app.size;
-        const nextIdx = r * app.size + c;
-        app.tileEls[nextIdx]?.focus();
-        app.hoverIndex = nextIdx;
-        updateHoverPreview();
-      }
+  }
+  function goalDialog() {
+    const thumb = game.n ? mini(game.target, game.n) : diagram(game, game.target);
+    dialog(
+      '目标图案',
+      '<div class="bigTarget">' +
+        thumb +
+        '</div><p class="copy">' +
+        F.names[game.rule] +
+        ' · ' +
+        game.p +
+        ' 态 · ' +
+        describe(game.orig) +
+        '</p>' +
+        btn('backPlay', '继续游玩', 'pad', 'primary block'),
+    );
+    on('backPlay', close);
+  }
+  function halt(redraw = true) {
+    clearTimeout(timer);
+    timer = null;
+    if (simulation) {
+      simulation = null;
+      route = [];
+      at = 0;
+      paused = false;
+      hint = -1;
+      if (redraw) draw();
+    }
+  }
+  function tick() {
+    clearTimeout(timer);
+    if (!simulation || at === route.length) return;
+    const i = route[at++];
+    simulation = sys.apply(simulation, i);
+    hint = route[at] ?? -1;
+    draw();
+    motion(sys.cols[i], i);
+    fx.playFlip(simulation[i]);
+    if (!paused && at < route.length) timer = setTimeout(tick, Math.max(170, 620 - route.length * 5));
+  }
+  function togglePause() {
+    paused = !paused;
+    clearTimeout(timer);
+    if (!paused) tick();
+    else draw();
+  }
+  function single() {
+    paused = true;
+    tick();
+  }
+  function demonstrate(sol) {
+    close();
+    halt(false);
+    peek = false;
+    simulation = game.board.slice();
+    route = sequence(sol.clicks);
+    at = 0;
+    hint = route[0];
+    paused = false;
+    game.assisted = true;
+    store();
+    draw();
+    timer = setTimeout(tick, 550);
+  }
+  function solveDialog() {
+    if (simulation) {
+      halt();
+      return;
+    }
+    const sol = solution();
+    const s = won() ? game.orig : sol;
+    const detail = won()
+      ? '本局 ' + game.moves.length + ' 步 · ' + (game.assisted ? '使用过辅助' : '独立完成')
+      : mode === 'free'
+        ? '自由模式以全满为参考目标'
+        : '从当前局面出发';
+    const desc = s.ok
+      ? (sys.d ? '这道题有 ' + sys.denom.toLocaleString() + ' 种点击组合。' : '这道题只有一种点击组合。') +
+        (s.exact ? '每格点满 ' + sys.p + ' 次等于没点。' : '组合数较大，显示一条可行路线，未保证最短。')
+      : '有一个不变量阻止了这次变换。';
+    const options =
+      sol.ok && !won() && sol.steps
+        ? '<div class="stack">' +
+          btn('showSteps', peek ? '关闭解法标记' : '标出每格点击次数', 'eye', 'block') +
+          btn('auto', '逐步演示 · ' + sol.steps + ' 步', 'play', 'primary block') +
+          '</div>'
+        : '';
+    dialog(
+      (won() ? '挑战完成' : '解法') + ' · ' + describe(s),
+      '<p>' +
+        detail +
+        '</p><div class="hintbox">' +
+        desc +
+        '</div>' +
+        options +
+        (game.redo.length ? btn('redoBtn', '恢复上一步', 'next', 'block') : '') +
+        btn('openLab', sol.ok ? '在实验室查看原理' : '为什么不可达？', 'lab', 'block') +
+        (options ? '<p>演示不会改变棋盘。查看解法或演示会将本局记为使用过辅助。</p>' : ''),
+    );
+    if (options) {
+      on('showSteps', () => {
+        close();
+        peek = !peek;
+        hint = -1;
+        if (peek) game.assisted = true;
+        store();
+        draw();
+      });
+      on('auto', () => demonstrate(sol));
+    }
+    if (game.redo.length)
+      on('redoBtn', () => {
+        close();
+        redo();
+      });
+    on('openLab', () => {
+      close();
+      F.proof(puzzleOf(game, !won()));
     });
   }
 
-  // Boot
-  loadPrefs();
-  updateAudioIcon();
-  bindEvents();
-  if (!tryLoadFromHash()) {
-    rebuildGamesForConfig();
-    renderBoardDOM();
-    populateHelpExamples();
-    render();
+  function setup() {
+    const c = mode === 'custom' && game.n ? { n: game.n, rule: game.rule, p: game.p } : { ...config };
+    dialog(
+      '掌机设置',
+      group(
+        '棋盘尺寸',
+        '<div class="sizes">' +
+          range(10)
+            .map((i) => '<button data-side="' + (i + 3) + '">' + (i + 3) + '×' + (i + 3) + '</button>')
+            .join('') +
+          '</div>',
+      ) +
+        group('翻转范围', segment('range', { cross: '十字', moore: '九宫', torus: '环形' }, c.rule)) +
+        group('状态数', segment('field', { 2: '二态 · 0 / 1', 3: '三态 · 0 / 1 / 2' }, c.p)) +
+        '<label class="check"><input type="checkbox" id="labels" ' +
+        (prefs.labels ? 'checked' : '') +
+        '>在方格上显示数字</label>' +
+        '<div id="infoRule" class="hintbox"></div>' +
+        '<div class="pair">' +
+        btn('chooseSkin', '外观', 'spark') +
+        btn('applyConfig', '应用规则', 'check', 'primary') +
+        '</div>',
+    );
+    function desc() {
+      const s = grid(c.n, c.rule, c.p);
+      all('[data-side]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.side) === c.n));
+      $('infoRule').textContent =
+        {
+          cross: '自己和上下左右一起翻转。',
+          moore: '包括自己和斜角在内，最多翻转九格。',
+          torus: '上下、左右边界分别相连。',
+        }[c.rule] +
+        (s.d ? '从全 0 可到达所有图案的 1/' + s.denom.toLocaleString() + '。' : '从全 0 能拼出任意图案。');
+    }
+    bind('[data-side]', (b) => {
+      c.n = +b.dataset.side;
+      desc();
+    });
+    choose('range', (v) => {
+      c.rule = v;
+      desc();
+    });
+    choose('field', (v) => {
+      c.p = +v;
+      desc();
+    });
+    $('labels').onchange = () => {
+      prefs.labels = $('labels').checked;
+      F.savePrefs();
+      draw();
+    };
+    on('applyConfig', () => {
+      const changed = keyOf(config) !== keyOf(c);
+      config = c;
+      close();
+      if (changed) {
+        level = Math.max(
+          0,
+          range(9).findIndex((i) => !completed(i)),
+        );
+        round = cache.get(keyOf(config) + ':random')?.round || 1;
+      }
+      show(['daily', 'custom'].includes(mode) ? 'classic' : mode);
+      fx.playSwitch();
+    });
+    on('chooseSkin', F.world.selectScene);
+    desc();
   }
-})();
+  function daily() {
+    const date = F.today(),
+      d = S.daily(date);
+    const result = record[dayId()];
+    let count = 0;
+    const now = new Date();
+    if (!result) now.setDate(now.getDate() - 1);
+    while (record['day:' + F.today(now)] && count < 10000) {
+      count++;
+      now.setDate(now.getDate() - 1);
+    }
+    dialog(
+      '每日挑战',
+      '<div class="pair"><b>' +
+        date +
+        '</b><span class="num">连续完成 ' +
+        count +
+        ' 天</span></div>' +
+        '<div class="bigTarget">' +
+        mini(d.start, d.n) +
+        '</div><p>' +
+        d.n +
+        '×' +
+        d.n +
+        ' · ' +
+        F.names[d.rule] +
+        ' · ' +
+        d.p +
+        ' 态。将上图还原为全 0。<br>使用设备当地日期，同一天的题目相同。</p>' +
+        (result
+          ? '<div class="hintbox">今日最佳 ' +
+            result.any +
+            ' 步 · ' +
+            (result.solo ? '独立完成 ' + result.solo + ' 步' : '已借助提示或演示完成') +
+            '</div>'
+          : '') +
+        btn('startDay', result ? '再次挑战' : '进入挑战', 'calendar', 'block primary'),
+    );
+    on('startDay', () => {
+      close();
+      F.go('play');
+      show('daily');
+      if (won()) reset();
+    });
+  }
+  function keyboard(e) {
+    if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || $('modal').open || F.page !== 'play') return;
+    const k = e.key.toLowerCase();
+    if (simulation) {
+      if (k === 'escape') halt();
+      return;
+    }
+    if (game.n === 3 && /^[1-9]$/.test(k)) {
+      tiles[k - 1].focus();
+      press(k - 1);
+      return;
+    }
+    if (k === 'z') undo();
+    if (k === 'y') redo();
+    if (k === 'r') reset();
+    if (k === 'h') assist();
+    if (k.startsWith('arrow')) {
+      e.preventDefault();
+      const j = tiles.indexOf(document.activeElement),
+        n = game.n;
+      const delta = { arrowdown: n || 1, arrowup: -(n || 1), arrowleft: -1, arrowright: 1 }[k];
+      const i = j < 0 ? 0 : M.mod(j + delta, tiles.length);
+      tiles[i].focus();
+      hover(i);
+    }
+  }
+  bind('[data-mode]', (b) => activate(b.dataset.mode));
+  on('config', setup);
+  on('undo', undo);
+  on('reset', reset);
+  on('hint', assist);
+  on('daily', daily);
+  on('solve', solveDialog);
+  on('goal', () => {
+    if (mode === 'pattern') levels();
+    else if (mode === 'custom' || game.adjusted) goalDialog();
+    else solveDialog();
+  });
+  on('share', () => F.cards.share(puzzleOf(game, mode === 'free')));
+  addEventListener('keydown', keyboard);
+  F.play = {
+    start,
+    draw,
+    halt,
+    openPuzzle,
+    setup,
+    solveDialog,
+    goalDialog,
+    daily,
+    current: () => puzzleOf(game, !won()),
+    original: () => puzzleOf(game),
+    state: () => ({ game, mode, sys }),
+  };
+})(Flip, FlipMath, GridSolver, SoundFX);

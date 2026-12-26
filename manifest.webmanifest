@@ -1,0 +1,21 @@
+{
+  "name": "FLIP LAB · 方格翻转实验室",
+  "short_name": "FLIP LAB",
+  "description": "从九宫格到立方体，动手探索翻转、线性代数和机器学习。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10132e",
+  "theme_color": "#111336",
+  "shortcuts": [
+    { "name": "每日挑战", "url": "./#daily" },
+    { "name": "星核立方", "url": "./#cube" },
+    { "name": "状态星图", "url": "./#atlas-4" },
+    { "name": "尺寸图谱", "url": "./#sizes" }
+  ],
+  "icons": [
+    { "src": "art/flip192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "art/flip512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "art/bot.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

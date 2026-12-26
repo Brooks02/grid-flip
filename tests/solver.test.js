@@ -97,7 +97,11 @@ test('all 9 target patterns are solvable across sizes, rules and states', () => 
     const start = Array(cfg.size * cfg.size).fill(0);
     for (const p of patterns) {
       const res = S.solveBoard(start, p.target, cfg.size, cfg.rule, cfg.states);
-      assert.strictEqual(res.solvable, true, `${cfg.size}x${cfg.size} ${cfg.rule} ${cfg.states} pattern ${p.name} must be solvable`);
+      assert.strictEqual(
+        res.solvable,
+        true,
+        `${cfg.size}x${cfg.size} ${cfg.rule} ${cfg.states} pattern ${p.name} must be solvable`,
+      );
       assert.strictEqual(verifyForward(start, p.target, cfg.size, cfg.rule, cfg.states, res.clicks), true);
       assert.strictEqual(p.optimal, res.totalClicks);
     }
@@ -122,4 +126,9 @@ test('generateSolvablePuzzle always creates non-solved solvable puzzles', () => 
   }
 });
 
-console.log('\nALL TESTS PASSED.');
+// Keep a single CI entry point, including the regression tests above.
+if (require.main === module) {
+  require('./math.test.js');
+  require('./experiments.test.js');
+  console.log('\nALL TESTS PASSED.');
+}
