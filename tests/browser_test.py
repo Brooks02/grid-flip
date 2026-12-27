@@ -1,6 +1,6 @@
 """End-to-end rendering, state, sharing and offline smoke tests.
 Optional dev dependencies: pip install playwright && playwright install chromium
-Usage: python tests/browser_test.py [--channel msedge] [--bundle path.html]
+Usage: python tests/browser_test.py [--engine webkit] [--channel msedge] [--bundle path.html]
 """
 
 import argparse
@@ -70,17 +70,53 @@ def run_suite(browser, url, tmp, web=False):
     }""")
     click("#scene")
     assert v("!window.testTrack")
+
+    def check_backup():
+        p.locator("#saveTrack").wait_for(state="visible", timeout=10000)
+        assert "未能播放" in p.inner_text("#music")
+        assert p.get_attribute("#music", "aria-pressed") == "false"
+        with p.expect_download() as dl:
+            click("#saveTrack")
+        music = tmp / "orbit.mp3"
+        dl.value.save_as(music)
+        assert music.read_bytes() == (ROOT / "art/orbit.mp3").read_bytes()
+
+    bundled = v("!!window.embeddedMusic")
+    if bundled:
+        # Simulate an embedded player that rejects an otherwise valid file.
+        p.evaluate("""() => {
+            const audio = window.Audio;
+            window.Audio = function(src) {
+                window.Audio = audio;
+                const track = new audio(src);
+                track.play = () => Promise.reject(new DOMException('No decoder','NotSupportedError'));
+                return track;
+            };
+        }""")
+        click("#music")
+        check_backup()
     click("#music")
-    p.wait_for_function("window.testTrack && testTrack.currentTime > .05")
-    assert v("testTrack.loop && testTrack.duration > 47")
-    click("#close")
-    click("#audio")
-    assert v("testTrack.paused")
-    click("#audio")
-    p.wait_for_function("!testTrack.paused")
-    click("#scene")
-    click("#music")
-    assert v("testTrack.paused")
+    # Windows Playwright WebKit can play a regular MP3 file, but its media
+    # backend may stall on data URLs. Verify a real fallback in that case.
+    if bundled and sys.platform == "win32" and browser.browser_type.name == "webkit":
+        p.wait_for_function("testTrack.currentTime>.05 || !document.getElementById('musicBackup').hidden",
+                            timeout=10000)
+    if p.is_visible("#saveTrack"):
+        assert bundled and sys.platform == "win32" and browser.browser_type.name == "webkit"
+        check_backup()
+        print("PASS Windows WebKit embedded audio fallback", flush=True)
+    else:
+        p.wait_for_function("window.testTrack && testTrack.currentTime > .05")
+        assert "播放中" in p.inner_text("#music")
+        assert v("testTrack.loop && testTrack.duration > 47")
+        click("#close")
+        click("#audio")
+        assert v("testTrack.paused")
+        click("#audio")
+        p.wait_for_function("!testTrack.paused")
+        click("#scene")
+        click("#music")
+        assert v("testTrack.paused")
     click("#close")
     click("#audio")
     for k, result in [("1", "110100000"), ("2", "111010000"), ("5", "010111010")]:
@@ -164,6 +200,40 @@ def run_suite(browser, url, tmp, web=False):
     click('[data-side="12"]')
     click("#applyConfig")
     assert p.locator(".tile").count() == 144
+
+    # A hold and a slide are a single turn. A slide off the board cancels.
+    def contact(event, index):
+        v("""([event,i]) => {
+            const el = i < 0 ? document.getElementById('home') : document.querySelectorAll('#board .tile')[i];
+            const r = el.getBoundingClientRect();
+            el.dispatchEvent(new PointerEvent(event, {pointerId:5, isPrimary:true, bubbles:true,
+              pointerType:'touch', clientX:r.x+r.width/2, clientY:r.y+r.height/2}));
+        }""", [event, index])
+
+    for width, height in [(320, 568), (844, 390)]:
+        p.set_viewport_size({"width": width, "height": height})
+        v("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        contact("pointerdown", 0)
+        p.locator("#lens").wait_for(state="visible")
+        assert p.locator("#lens .wrapped").count() == 5
+        assert p.locator("#lens .hit").count() == 5
+        assert v("""() => {
+            const lens = document.getElementById('lens').getBoundingClientRect();
+            const first = document.querySelector('#board .tile').getBoundingClientRect();
+            const last = document.querySelector('#board .tile:last-child').getBoundingClientRect();
+            return lens.top >= 0 && (lens.bottom < first.top || lens.left > last.right);
+        }""")
+        contact("pointermove", 66)
+        assert "6 行 · 7 列" in p.inner_text("#lens")
+        contact("pointerup", 66)
+        assert v("Flip.play.state().game.moves") == [66]
+        contact("pointerdown", 10)
+        contact("pointermove", -1)
+        contact("pointerup", -1)
+        assert v("Flip.play.state().game.moves") == [66]
+        assert not p.is_visible("#lens")
+        key("z")
+    p.set_viewport_size({"width": 1366, "height": 768})
     click("#scene")
     click("[data-theme-pick=neon]")
     assert v("document.documentElement.dataset.theme") == "neon"
@@ -282,18 +352,35 @@ def run_suite(browser, url, tmp, web=False):
     click("#daily")
     click("#startDay")
     assert v("Flip.page==='play' && Flip.play.state().mode==='daily'")
-    # Both desktop and narrow phone viewports, all main pages.
-    for w, h in [(320, 568), (360, 640), (390, 844), (768, 1024), (1280, 720), (1920, 1080)]:
+    # Rotate during a round. Keep the same tiles and hint, and make sure
+    # neither the nav bar nor the controls cover a playable button.
+    click("#hint")
+    before = board(), p.locator("#board .hinted").get_attribute("aria-label")
+    for w, h in [
+        (320, 568), (568, 320), (360, 640), (390, 844), (844, 390),
+        (768, 1024), (1280, 720), (1920, 1080),
+    ]:
         p.set_viewport_size({"width": w, "height": h})
+        assert before == (board(), p.locator("#board .hinted").get_attribute("aria-label"))
+        assert v("""() => {
+            const rect = s => document.querySelector(s).getBoundingClientRect();
+            const board = rect('#board'), lcd = rect('#display');
+            return innerWidth>innerHeight && innerHeight<=590
+              ? board.right < lcd.left : board.top > lcd.bottom;
+        }"""), (w,h)
         for name in ["cube", "make", "atlas", "lab", "play"]:
             tab(name)
             assert v("document.documentElement.scrollWidth<=innerWidth"), (name, w)
-            if name == "play" and w >= 360:
+            if name == "play":
                 assert v("document.documentElement.scrollHeight<=innerHeight+1"), (name, w, h)
-                if w <= 720:
-                    assert v(
-                        "document.getElementById('under').getBoundingClientRect().bottom<=document.querySelector('.tabs').getBoundingClientRect().top"
-                    ), (name, w, h)
+                assert v("""() => {
+                    const buttons = document.querySelectorAll('#play button, .top button, #scene');
+                    return [...buttons].every(el => {
+                        const r = el.getBoundingClientRect();
+                        return !r.width || el.contains(document.elementFromPoint(
+                            r.x+r.width/2, r.y+r.height/2));
+                    });
+                }"""), (name, w, h)
     # Verify old preferences, all nine tiles and a nearly-complete campaign.
     p.evaluate("""() => {
        localStorage.clear();
@@ -335,13 +422,14 @@ def run_suite(browser, url, tmp, web=False):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    ap.add_argument("--engine", choices=["chromium", "webkit", "firefox"], default="chromium")
     ap.add_argument("--channel", default=None)
     ap.add_argument("--executable", default=None)
     ap.add_argument("--bundle", type=Path)
     ap.add_argument("--web", action="store_true")
     args = ap.parse_args()
     with TemporaryDirectory() as temp, sync_playwright() as pw:
-        browser = pw.chromium.launch(
+        browser = getattr(pw, args.engine).launch(
             channel=args.channel, executable_path=args.executable, headless=True
         )
         tmp = Path(temp)

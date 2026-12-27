@@ -142,33 +142,72 @@
   }
   // Background music starts only from a deliberate gesture, including on return visits.
   let orbit,
-    enabled = false;
-  function syncMusic() {
+    enabled = false,
+    playing = false,
+    failed = false,
+    loadTimer;
+  function musicLabel() {
     const status = $('music');
     if (status) {
       status.setAttribute('aria-pressed', String(enabled));
-      status.querySelector('small').textContent = enabled
-        ? prefs.sound
-          ? '播放中 · 点击暂停'
-          : '已静音 · 点击停止'
-        : '点击播放';
+      let message = '点击播放';
+      if (failed) message = '未能播放 · 重试';
+      else if (enabled && !prefs.sound) message = '已静音 · 点击停止';
+      else if (enabled) message = playing ? '播放中 · 点击暂停' : '载入中 · 点击取消';
+      status.querySelector('small').textContent = message;
+      $('musicBackup').hidden = !failed || !window.embeddedMusic;
     }
+  }
+  function unavailable(track) {
+    if (orbit !== track || !enabled || document.hidden || !prefs.sound) return;
+    clearTimeout(loadTimer);
+    orbit = null;
+    playing = enabled = false;
+    failed = true;
+    track.pause();
+    track.removeAttribute('src');
+    track.load();
+    musicLabel();
+    if (!$('music') || !$('modal').open) F.toast('音乐暂时无法播放，可在场景菜单重试');
+  }
+  function syncing(track) {
+    if (orbit !== track || !enabled || document.hidden || !prefs.sound) return;
+    playing = false;
+    clearTimeout(loadTimer);
+    // Some embedded browsers never settle play() for a data URL.
+    loadTimer = setTimeout(() => unavailable(track), window.embeddedMusic ? 5000 : 20000);
+    musicLabel();
+  }
+  function syncMusic() {
     if (!enabled || !prefs.sound || document.hidden) {
+      clearTimeout(loadTimer);
+      playing = false;
       orbit?.pause();
+      musicLabel();
       return;
     }
+    failed = false;
     if (!orbit) {
-      orbit = new Audio(window.embeddedMusic || 'art/orbit.mp3');
-      orbit.loop = true;
-      orbit.volume = 0.52;
-    }
-    if (orbit.paused)
-      orbit.play().catch((e) => {
-        if (e.name === 'AbortError' || document.hidden || !enabled || !prefs.sound) return;
-        enabled = false;
-        syncMusic();
-        F.toast('音乐暂时无法播放，可以稍后再试');
+      const track = new Audio(window.embeddedMusic || 'art/orbit.mp3');
+      orbit = track;
+      track.loop = true;
+      track.volume = 0.52;
+      track.addEventListener('error', () => unavailable(track));
+      track.addEventListener('waiting', () => syncing(track));
+      track.addEventListener('playing', () => {
+        if (track !== orbit || track.paused) return;
+        clearTimeout(loadTimer);
+        playing = true;
+        musicLabel();
       });
+    }
+    if (orbit.paused) {
+      const track = orbit;
+      syncing(track);
+      track.play().catch((e) => {
+        if (e.name !== 'AbortError') unavailable(track);
+      });
+    } else musicLabel();
   }
   function selectScene() {
     F.dialog(
@@ -195,7 +234,9 @@
         '</div>' +
         '<button class="musicLine" id="music">' +
         F.icon('sound') +
-        '<span>轨道 · Orbit</span><small></small></button>' +
+        '<span>轨道 · Orbit</span><small aria-live="polite"></small></button>' +
+        '<div id="musicBackup" hidden class="hintbox">浏览器没能播放内嵌音乐，仍可继续游戏。' +
+        '<button class="action block" id="saveTrack">保存《轨道》MP3</button></div>' +
         '<label class="check"><input type="checkbox" id="still" ' +
         (prefs.reduced ? 'checked' : '') +
         '>减少动画与环境特效</label>',
@@ -212,6 +253,12 @@
       enabled = !enabled;
       if (enabled && !prefs.sound) $('audio').click();
       syncMusic();
+    });
+    F.on('saveTrack', () => {
+      if (!window.embeddedMusic) return;
+      const data = atob(window.embeddedMusic.split(',')[1]);
+      const bytes = Uint8Array.from(data, (s) => s.charCodeAt(0));
+      F.download(new Blob([bytes], { type: 'audio/mpeg' }), 'FLIP LAB - Orbit.mp3');
     });
     $('still').onchange = (e) => {
       prefs.reduced = e.target.checked;

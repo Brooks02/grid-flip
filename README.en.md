@@ -10,6 +10,8 @@ The interface is in Simplified Chinese. The game runs entirely in your browser. 
 
 Try the [seven-press challenge](https://brooks02.github.io/grid-flip/#p=AQQAAgAAJYE). The target has only five dark cells, yet it is one of just 32 farthest targets reachable from a blank 4×4 board.
 
+Turn your phone sideways to put the board on the left and the controls on the right. On 7×7 and larger boards, touch and hold to magnify a cell. Slide to adjust, then release to flip. Slide off the board before releasing to cancel. A dashed outline marks a neighbor across a wrapped edge.
+
 ## Try a guided route
 
 1. Start on the [handheld](https://brooks02.github.io/grid-flip/). Click tiles or press 1–9. Try Z to undo, Y to redo, H for a hint, and R to restart. The play button shows or demonstrates a solution without changing your position.
@@ -36,5 +38,7 @@ python research/verify.py experiments.json
 ```
 
 The second command is an optional exhaustive check of one 12×12 ternary torus. The Python verifier uses only the standard library. The optional end-to-end suite uses Python Playwright.
+
+Run `python tests/browser_test.py --web` or add `--engine firefox` or `--engine webkit` with the corresponding Playwright browser installed. Some media backends cannot play audio embedded in a single HTML file. If that happens, the scene menu offers to save the MP3. The hosted game and the unbundled source use a separate audio file.
 
 The 60 playable square configurations span sizes 3–12, cross, Moore and toroidal cross neighborhoods, and two or three states. The solver finds exact minimum press counts for these configurations and the three cube sizes. For custom graphs with large null spaces it may return a feasible route, clearly labeled. [Mathematical details](docs/math.md) · [Experiment notes](research/README.md) · [Assets](docs/art.md) · [MIT](LICENSE)

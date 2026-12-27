@@ -1451,24 +1451,7 @@ main:not(#play) {
     gap: 12px;
   }
 }
-@media (max-width: 1070px) and (min-width: 721px) {
-  .tabs button {
-    padding: 0 9px;
-    gap: 5px;
-  }
-  .tabs button .ico {
-    width: 17px;
-    height: 17px;
-  }
-}
 @media (max-width: 830px) and (min-width: 721px) {
-  .tabs button {
-    padding: 0 8px;
-    gap: 4px;
-  }
-  .tabs button .ico {
-    display: none;
-  }
   .cubeLayout {
     gap: 12px;
     grid-template-columns: minmax(0, 1fr) 300px;
@@ -1521,20 +1504,6 @@ main:not(#play) {
   }
   .cubeOps > .pair:first-child {
     order: -1;
-  }
-  .tabs button {
-    font-size: 12px;
-    gap: 4px;
-    padding: 0 6px;
-    flex-direction: column;
-    line-height: 1;
-  }
-  .tabs button .ico {
-    width: 18px;
-    height: 18px;
-  }
-  .tabs button[aria-current='page'] {
-    border-radius: 24px;
   }
   #net {
     max-width: 374px;
@@ -1593,34 +1562,6 @@ main:not(#play) {
   }
   .panel .seg button {
     padding: 0 6px;
-  }
-}
-@media (max-height: 629px) and (max-width: 720px) and (orientation: portrait) {
-  :root {
-    --head: 52px;
-  }
-  .top {
-    height: var(--head);
-  }
-  footer {
-    top: 7px;
-  }
-  #play {
-    --size: max(9px, min(3.37vw, calc((100svh - var(--head) - 87px - var(--safe)) / 50)));
-  }
-  .tabs {
-    bottom: calc(5px + var(--safe));
-  }
-  #under {
-    margin-top: 1.5em;
-  }
-  .switch,
-  #modes button,
-  #goalNote {
-    font-size: 1.12em;
-  }
-  #caption {
-    font-size: 11px;
   }
 }
 

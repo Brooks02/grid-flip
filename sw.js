@@ -2,7 +2,7 @@
  * Keep active clients on one coherent release until they close their tabs. */
 const root = self.registration.scope;
 const prefix = 'flip-lab-' + new URL(root).pathname + '-';
-const version = prefix + '2.0.0';
+const version = prefix + '2.0.1';
 const paths = [
   './',
   'index.html',
@@ -27,6 +27,7 @@ const paths = [
     'lab',
     'surface',
     'cube',
+    'aim',
     'app',
     'main',
     'install',

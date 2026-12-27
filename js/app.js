@@ -54,6 +54,7 @@
     at = 0,
     paused = false;
   let shareGame = null;
+  const cancelAim = F.aim(() => ({ game, sys, tiles }), hover, press);
   const keyOf = (c) => [c.n, c.rule, c.p].join(':');
   const gameId = () => keyOf(config) + ':' + mode + (mode === 'pattern' ? ':' + level : '');
   const dayId = () => 'day:' + F.today();
@@ -118,7 +119,8 @@
     } else if (mode === 'random') {
       target = blank(n);
       start = S.generateSolvablePuzzle(n, rule, p, 0, n - 1 + Math.floor((round - 1) / 2));
-      if (cache.has(id) && equal(start, cache.get(id).start)) start = grid(n, rule, p).apply(start, 0, -1);
+      if (cache.has(id) && equal(start, cache.get(id).start))
+        start = grid(n, rule, p).apply(start, 0, -1);
       if (equal(start, target)) start = grid(n, rule, p).apply(start, 1, -1);
     } else if (mode === 'classic' && !grid(n, rule, p).solve(start, target, true).ok) {
       // Some ternary grids cannot reach the all-two pattern.
@@ -249,6 +251,7 @@
     const n = game.n,
       b = $('board');
     b.classList.toggle('asGraph', !n);
+    b.classList.toggle('precise', n >= 7);
     b.setAttribute('aria-label', n ? n + ' 行 ' + n + ' 列棋盘' : '星链棋盘');
     if (n) {
       const u = 3 / n;
@@ -273,7 +276,9 @@
       tile.onpointerenter = (e) => {
         if (e.pointerType !== 'touch') hover(i);
       };
-      tile.onpointerleave = () => hover(-1);
+      tile.onpointerleave = (e) => {
+        if (e.pointerType !== 'touch') hover(-1);
+      };
       tile.onfocus = () => {
         if (tile.matches(':focus-visible')) hover(i);
       };
@@ -339,7 +344,8 @@
         badge.textContent = cnt || '';
       } else {
         const cnt = sol?.clicks?.[i] || 0;
-        tile.firstElementChild.textContent = peek && cnt && !simulation ? '×' + cnt : prefs.labels ? v : '';
+        tile.firstElementChild.textContent =
+          peek && cnt && !simulation ? '×' + cnt : prefs.labels ? v : '';
         tile.classList.toggle('marked', !!(peek && cnt && !simulation));
       }
     });
@@ -517,11 +523,24 @@
       tip = game.date + ' · ' + F.names[game.rule] + ' · ' + game.p + ' 态，全部归零';
     } else if (game.adjusted) tip = '全 2 不可达，改为拼出左上角的图案';
     else if (game.p === 3) tip = '每次点击按 0 → 1 → 2 → 0 循环，目标全 2';
+    if (
+      game.n >= 7 &&
+      matchMedia('(any-pointer: coarse)').matches &&
+      !done &&
+      !simulation &&
+      !game.adjusted &&
+      sol.ok &&
+      hint < 0 &&
+      mode === 'classic'
+    ) {
+      tip = '按住放大，滑动选格，移出棋盘取消';
+    }
     $('caption').textContent = tip;
     $('caption').hidden = !!extras.length;
     $('extra').replaceChildren(...extras);
   }
   function draw() {
+    cancelAim();
     const sol = solution(),
       done = won() && !simulation;
     paint(simulation || game.board, sol);
@@ -681,6 +700,7 @@
     on('backPlay', close);
   }
   function halt(redraw = true) {
+    cancelAim();
     clearTimeout(timer);
     timer = null;
     if (simulation) {
@@ -740,7 +760,9 @@
         ? '自由模式以全满为参考目标'
         : '从当前局面出发';
     const desc = s.ok
-      ? (sys.d ? '这道题有 ' + sys.denom.toLocaleString() + ' 种点击组合。' : '这道题只有一种点击组合。') +
+      ? (sys.d
+          ? '这道题有 ' + sys.denom.toLocaleString() + ' 种点击组合。'
+          : '这道题只有一种点击组合。') +
         (s.exact ? '每格点满 ' + sys.p + ' 次等于没点。' : '组合数较大，显示一条可行路线，未保证最短。')
       : '有一个不变量阻止了这次变换。';
     const options =
@@ -816,7 +838,9 @@
           moore: '包括自己和斜角在内，最多翻转九格。',
           torus: '上下、左右边界分别相连。',
         }[c.rule] +
-        (s.d ? '从全 0 可到达所有图案的 1/' + s.denom.toLocaleString() + '。' : '从全 0 能拼出任意图案。');
+        (s.d
+          ? '从全 0 可到达所有图案的 1/' + s.denom.toLocaleString() + '。'
+          : '从全 0 能拼出任意图案。');
     }
     bind('[data-side]', (b) => {
       c.n = +b.dataset.side;
