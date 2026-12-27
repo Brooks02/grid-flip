@@ -60,6 +60,10 @@ def run_suite(browser, url, tmp, web=False):
     assert board() == "000000000"
     if web:
         p.wait_for_function("navigator.serviceWorker.controller !== null", timeout=20000)
+        p.wait_for_function("Flip.offline.state === 'complete'", timeout=20000)
+        click("#help")
+        assert "离线就绪" in p.inner_text("#cacheStatus")
+        click("#close")
         context.set_offline(True)
         p.reload(wait_until="load")
         assert board() == "000000000"

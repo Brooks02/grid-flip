@@ -41,4 +41,6 @@ The second command is an optional exhaustive check of one 12×12 ternary torus. 
 
 Run `python tests/browser_test.py --web` or add `--engine firefox` or `--engine webkit` with the corresponding Playwright browser installed. Some media backends cannot play audio embedded in a single HTML file. If that happens, the scene menu offers to save the MP3. The hosted game and the unbundled source use a separate audio file.
 
+The hosted game caches its code before the scene art and music. Check the help menu for offline readiness or retry a missing download. Run `python tests/offline_test.py` to simulate slow or missing media, play offline, and verify that retry downloads only the missing files.
+
 The 60 playable square configurations span sizes 3–12, cross, Moore and toroidal cross neighborhoods, and two or three states. The solver finds exact minimum press counts for these configurations and the three cube sizes. For custom graphs with large null spaces it may return a feasible route, clearly labeled. [Mathematical details](docs/math.md) · [Experiment notes](research/README.md) · [Assets](docs/art.md) · [MIT](LICENSE)

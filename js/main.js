@@ -110,6 +110,7 @@
     );
     on('importHelp', () => F.cards.importDialog());
     on('skinHelp', world.selectScene);
+    F.offline?.show();
   }
   on('help', help);
   function route() {

@@ -2,7 +2,7 @@
  * Keep active clients on one coherent release until they close their tabs. */
 const root = self.registration.scope;
 const prefix = 'flip-lab-' + new URL(root).pathname + '-';
-const version = prefix + '2.0.1';
+const version = prefix + '2.0.2';
 const paths = [
   './',
   'index.html',
@@ -32,16 +32,51 @@ const paths = [
     'main',
     'install',
   ].map((id) => 'js/' + id + '.js'),
-  ...['dusk.webp', 'sky.webp', 'rain.webp', 'bot.svg', 'flip192.png', 'flip512.png', 'orbit.mp3'].map(
-    (f) => 'art/' + f,
-  ),
+  'art/bot.svg',
+  'art/flip192.png',
+  'art/flip512.png',
 ];
-const urls = paths.map((path) => new URL(path, root).href);
+const absolute = (path) => new URL(path, root).href;
+const core = paths.map(absolute);
+const media = ['dusk.webp', 'rain.webp', 'sky.webp', 'orbit.mp3'].map((f) => absolute('art/' + f));
+const urls = new Set([...core, ...media]);
+
+// Only the small, versioned application is required for activation. Reuse
+// the first page load where possible. On update, refresh the entire core.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(version)
-      .then((cache) => cache.addAll(urls.map((url) => new Request(url, { cache: 'reload' })))),
+    (async () => {
+      const cache = await caches.open(version);
+      const update = !!self.registration.active;
+      const requests = core.map(
+        (url) =>
+          new Request(url, {
+            cache: update || url === root || url.endsWith('/index.html') ? 'reload' : 'default',
+          }),
+      );
+      try {
+        await cache.addAll(requests);
+      } catch {
+        // addAll is atomic. One broken response must not install a partial app.
+        await cache.addAll(core.map((url) => new Request(url, { cache: 'reload' })));
+      }
+      // These four files are byte-identical in the two adjacent releases.
+      // Avoid a second download and keep them available after an offline restart.
+      if (update && version === prefix + '2.0.2') {
+        const previous = prefix + '2.0.1';
+        if (await caches.has(previous)) {
+          const old = await caches.open(previous);
+          for (const url of media) {
+            try {
+              const item = await old.match(url);
+              if (item?.status === 200) await cache.put(url, item);
+            } catch {
+              // Low storage must not block activation. prepareMedia can retry later.
+            }
+          }
+        }
+      }
+    })(),
   );
 });
 self.addEventListener('activate', (event) => {
@@ -53,13 +88,54 @@ self.addEventListener('activate', (event) => {
     })(),
   );
 });
+
+// Download missing media after activation. Tabs share a single queue.
+let preparing;
+async function prepareMedia() {
+  const cache = await caches.open(version);
+  const queue = media.slice();
+  async function next() {
+    while (queue.length) {
+      const url = queue.shift();
+      if (await cache.match(url)) continue;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 65000);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (res.status === 200) await cache.put(url, res);
+      } catch {
+        // A subsequent visit, reconnect or manual retry picks up missing files.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  await Promise.all([next(), next()]);
+  const stored = new Set((await cache.keys()).map((r) => r.url));
+  return media.every((url) => stored.has(url));
+}
+self.addEventListener('message', (event) => {
+  if (event.data !== 'flip:prepare-media') return;
+  if (!preparing) {
+    preparing = prepareMedia()
+      .catch(() => false)
+      .finally(() => {
+        preparing = null;
+      });
+  }
+  event.waitUntil(
+    preparing.then((complete) => {
+      event.source?.postMessage({ type: 'flip:offline', complete });
+    }),
+  );
+});
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   url.search = '';
   url.hash = '';
-  if (!urls.includes(url.href)) return;
+  if (!urls.has(url.href)) return;
   event.respondWith(
     caches.open(version).then(async (cache) => {
       const cached = await cache.match(url.href);

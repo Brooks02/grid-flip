@@ -58,7 +58,7 @@
 
 - 下载并解压项目，直接打开 [index.html](index.html)。运行游戏不需要账号、后端、构建工具或外部 CDN。
 - 也可以运行 `node tools/bundle.js`，生成独立的 `dist/flip-lab.html`。这一个文件包含场景和可选音乐。
-- 在支持离线缓存的浏览器中，在线版首次联网缓存完成后可以离线重开。桌面和手机浏览器的安装入口因平台而异。
+- 在支持离线缓存的浏览器中，先保存棋盘和关卡，再下载场景与音乐。点右上角「？」可查看离线状态。如果某个大文件中断，可以继续玩，重新联网或点「重试离线保存」会补齐缺少的文件。
 - 手机横放时，棋盘在左，按键在右。7×7 及以上可按住局部放大，滑动选格，松手翻转。想取消就移出棋盘再松手。放大镜里的虚线框表示另一端绕回来的格子。
 - 点场景名或定位图标切换外观，点「轨道 · Orbit」播放音乐。键盘可用 1–9 操作九宫格，方向键和空格选择格子，Z 撤销，Y 恢复，H 提示，R 重来。
 - 进度与偏好保存在当前浏览器。旧版同一网站的通关标记和偏好会被读取，旧版 `#state=` 链接仍以自由模式打开。换设备时，可以分享题目，个人记录不会自动同步。
@@ -98,6 +98,7 @@ python -m pip install playwright
 python -m playwright install chromium
 python tests/browser_test.py --web
 python tests/browser_test.py --bundle dist/flip-lab.html
+python tests/offline_test.py
 ```
 
 需要跨浏览器检查时，使用 `python -m playwright install firefox webkit` 准备相应内核，再给浏览器测试加上 `--engine firefox` 或 `--engine webkit`。部分内核无法解码单文件内嵌的音频，此时可在场景菜单中保存 MP3。网页版和直接打开源码中的 `index.html` 都使用单独的音乐文件。
